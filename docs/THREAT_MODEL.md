@@ -10,7 +10,7 @@ Credentials, private source/data, customer content, integrity of reviewed work, 
 
 | Boundary | Implemented behavior | Limit |
 |---|---|---|
-| Invocation → filesystem | Explicit absolute workspace, relative project and explicit file list | The owner/caller must authorize that workspace; this is not an OS permission boundary |
+| Invocation → filesystem | Explicit absolute workspace, relative project and explicit file list. The workspace must be a named directory at least two components deep; under a home root it must sit at least one level below the account directory (for example /home/<user>/workspace), so /home and a bare home root are rejected, as is any path with a dot component or a proc/sys/dev/etc/root first component | The owner/caller must authorize that workspace; this is not an OS permission boundary |
 | Path → opened object | Reject dot/traversal components, follow no symlinks, use directory descriptors, reject hardlinks/non-regular files | Does not defeat hostile kernel/root, mount replacement or all same-user mutation scenarios |
 | Source → findings | Strict UTF-8, bounded content, fixed rule IDs/counts, no matching values or filenames | Selected heuristics miss obfuscated, encoded, contextual and novel threats; comments can match |
 | Opened object → digest | Compare size, inode/device and modification/change metadata before/after reading | Not an atomic filesystem snapshot; same-user adversarial races are not comprehensively defeated |

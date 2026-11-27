@@ -73,14 +73,32 @@ def _directory_flags() -> int:
     return os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 
 
-@contextmanager
-def open_workspace(path: str):
-    """Open an explicit absolute workspace component-by-component without links."""
+def workspace_parts(path: str) -> tuple[str, ...]:
+    """Validate an explicit absolute workspace path; return its components.
+
+    Pure check: no filesystem access. A workspace is a named directory at
+    least two components deep. Under a home root it must sit at least one
+    level below the account directory (/home/<user>/<workspace>), so /home
+    itself and a bare home root never qualify. System roots never qualify.
+    """
     if not isinstance(path, str) or not path.startswith("/") or path in ("/", "/home", "/tmp", "/workspace"):
         reject("invalid_workspace")
     parts = relative_parts(path[1:])
-    if len(parts) < 2 or parts[0] in {"proc", "sys", "dev", "etc", "root", "home"}:
+    # relative_parts already rejects dot components; restate the rule here so
+    # the workspace boundary holds even if the component charset ever loosens.
+    if any(part.startswith(".") for part in parts):
         reject("invalid_workspace")
+    if parts[0] in {"proc", "sys", "dev", "etc", "root"}:
+        reject("invalid_workspace")
+    if len(parts) < (3 if parts[0] == "home" else 2):
+        reject("invalid_workspace")
+    return parts
+
+
+@contextmanager
+def open_workspace(path: str):
+    """Open an explicit absolute workspace component-by-component without links."""
+    parts = workspace_parts(path)
     fd = None
     try:
         fd = os.open("/", _directory_flags())

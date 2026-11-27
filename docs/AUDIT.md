@@ -24,7 +24,7 @@ All named tests are in `tests/test_bastionglass.py`.
 | `code.unsafe_deserialization_candidate` | `test_code_heuristics_are_candidates_not_malware` |
 | `code.tls_verification_disabled_candidate` | `test_code_heuristics_are_candidates_not_malware` |
 | No complete-detection claim | `test_obfuscated_example_is_explicit_detection_limit`, `test_no_live_visibility_claim` |
-| Sensitive path exclusion | `test_sensitive_names_rejected`, `test_workspace_broad_and_sensitive_roots_rejected` |
+| Sensitive path exclusion | `test_sensitive_names_rejected`, `test_workspace_broad_and_sensitive_roots_rejected`, `test_workspace_below_home_root_accepted_by_validation`, `test_workspace_home_root_and_dot_components_rejected`, `test_workspace_malformed_and_oversized_home_paths_rejected` |
 | Traversal/symlink/hardlink exclusion | `test_path_traversal_and_dotpaths_rejected`, all symlink tests, `test_hardlink_rejected` |
 | Nonblocking special-file rejection | `test_fifo_does_not_block`, `test_directory_is_not_source` |
 | File and total read limits | `test_file_size_cap`, `test_total_cap_marks_incomplete`, `test_failed_read_bytes_still_count_against_total_budget` |

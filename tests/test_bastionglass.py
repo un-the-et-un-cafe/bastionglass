@@ -94,6 +94,34 @@ class Suite(unittest.TestCase):
                 with bg.open_workspace(root):
                     pass
 
+    def test_workspace_below_home_root_accepted_by_validation(self):
+        self.assertEqual(bg.workspace_parts("/home/agent/workspace"), ("home", "agent", "workspace"))
+        self.assertEqual(bg.workspace_parts("/home/agent/workspace/nested"), ("home", "agent", "workspace", "nested"))
+        self.assertEqual(bg.workspace_parts("/srv/work/project"), ("srv", "work", "project"))
+        self.assertEqual(bg.workspace_parts("/home2/agent/workspace"), ("home2", "agent", "workspace"))
+        # Validation passes, so a missing directory fails at open, not at validation.
+        with self.assertRaisesRegex(bg.BoundaryError, "workspace_unavailable"):
+            with bg.open_workspace("/home/bastionglass-no-such-account/workspace"):
+                pass
+
+    def test_workspace_home_root_and_dot_components_rejected(self):
+        for root in ("/home/agent", "/home/agent/", "/home/agent/.ssh/workspace", "/home/agent/workspace/.config",
+                     "/home/.config/workspace", "/home/agent/.gnupg", "/srv/.hidden/project",
+                     "/home/credentials/workspace", "/home/agent/secrets"):
+            with self.subTest(root=root), self.assertRaises(bg.BoundaryError):
+                with bg.open_workspace(root):
+                    pass
+        for root in ("/proc/1", "/sys/kernel", "/dev/pts", "/etc/security", "/root/workspace"):
+            with self.subTest(root=root), self.assertRaises(bg.BoundaryError):
+                bg.workspace_parts(root)
+
+    def test_workspace_malformed_and_oversized_home_paths_rejected(self):
+        for root in (None, 42, b"/home/agent/workspace", "", "home/agent/workspace", "/home//workspace",
+                     "/home/agent/work space", "/home/agent/work\\space", "/home/agent/workspace\x00",
+                     "/home/agent/" + "/".join(["d"] * 11), "/home/agent/" + "x" * 600, "/home/agent/" + "x" * 102):
+            with self.subTest(root=root), self.assertRaises(bg.BoundaryError):
+                bg.workspace_parts(root)
+
     def test_workspace_symlink_is_not_followed(self):
         alias = self.workspace / "alias"
         alias.symlink_to(self.project, target_is_directory=True)

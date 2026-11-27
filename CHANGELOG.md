@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased home workspace boundary refinement — 2026-11-26
+
+- Permit an explicitly named workspace at least one level below a home root (for example /home/<user>/workspace); /home, a bare home root, system roots and any dot-component path remain rejected.
+- Factor workspace path validation into the pure function `workspace_parts`; component-by-component `O_NOFOLLOW` opens, error codes and exit codes are unchanged.
+- Add three regression tests covering accepted home workspaces, home-root and dot-component rejection, and malformed and oversized paths.
+- No recursion, network access, writes, new file scope or permissions.
+
 ## Unreleased linked OpenSSL advisory review — 2026-10-31
 
 - Add a bounded, dated CVE-2026-35189 upstream 3.5 review, with explicit unknown exposure/backports and uncovered versions.
