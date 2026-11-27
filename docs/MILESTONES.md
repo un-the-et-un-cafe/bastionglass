@@ -2,8 +2,10 @@
 
 Living tracker for BastionGlass development, mirroring the rule Jakob set
 for the Lantern repos on 27 Nov 2026: this file is updated in the same
-commit as every milestone; development is continuous until Jakob says
-stop; when every milestone is done, extend this file with the next ones
+commit as every milestone; completed milestone chains get the next
+git version tag at their verified commit (Jakob's standing rule —
+v0.1.0 = original release, v0.1.1 = G1+G2+G3), pushed with the code;
+development is continuous until Jakob says stop; when every milestone is done, extend this file with the next ones
 instead of stopping. The capability phases and release gates in
 docs/ROADMAP.md always govern: observation before enforcement, metadata
 before content, no TLS interception unless a later phase explicitly
@@ -20,4 +22,4 @@ Status key: ✅ done · 🔨 in progress · ⏳ planned
 - ⏳ **G7 — Phase-2 adapter design (document only):** opt-in interface design for provider-authorised event sources / maintained scanners — permissions, fields, retention, forbidden-field rejection — per docs/ROADMAP.md Phase 2. No real telemetry is connected by this milestone.
 - ⏳ **G8 — Installed-baseline adoption of G3:** owner-reviewed update of the installed manifest/baseline so the VM's runner scripts move from the plain-hash watch to BastionGlass coverage (baseline changes are never made by a development run itself).
 
-Last updated: 27 Nov 2026, ~21:10 CET.
+Last updated: 27 Nov 2026, ~21:12 CET.

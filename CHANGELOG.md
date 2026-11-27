@@ -1,5 +1,7 @@
 # Changelog
 
+Versions are tagged in git (Jakob's standing rule, 27 Nov 2026): **v0.1.0** = the original release state (4ca0a1f); **v0.1.1** = the hardened state after G1 (boundary), G2 (advisory freshness) and G3 (shell-script coverage) — the three "Unreleased" sections below are its release notes. The in-code VERSION follows the tag.
+
 ## Unreleased shell-script scan coverage — 2026-11-27
 
 - Allow `.sh` and `.bash` source files in the explicit manifest, so agent runner scripts can be covered by the manifest-bound hash baseline and the existing heuristic rules instead of an out-of-band plain hash watch.
