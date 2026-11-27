@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased shell-script scan coverage — 2026-11-27
+
+- Allow `.sh` and `.bash` source files in the explicit manifest, so agent runner scripts can be covered by the manifest-bound hash baseline and the existing heuristic rules instead of an out-of-band plain hash watch.
+- Add five regression tests per the Phase-1 gate: clean `.sh` and `.bash` scans, heuristic detection on shell content, malformed-content rejection, and the per-file size cap. Suite: 65 tests.
+- Add docs/MILESTONES.md: the living development tracker (continuous development, same-commit updates, phase gates from docs/ROADMAP.md govern).
+- No network access, writes, enforcement or new permissions; observation only.
+
 ## Unreleased advisory snapshot freshness — 2026-11-27
 
 - Advisory observations now carry `snapshot_freshness`: an audited snapshot is `advisory_snapshot_current` for 45 days after its evidence date, then reports `advisory_snapshot_stale` (or `advisory_snapshot_date_unknown`); a stale snapshot requires review (CLI exit 1) instead of silently pinning old audited versions.

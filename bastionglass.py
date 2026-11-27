@@ -22,7 +22,7 @@ MAX_TOTAL_BYTES = 4 * 1024 * 1024
 MAX_PATH_BYTES = 512
 MAX_TRAFFIC_BYTES = 64 * 1024
 MAX_EVENTS = 256
-ALLOWED_SUFFIXES = {".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".rs", ".c", ".h", ".java", ".kt", ".swift", ".md", ".txt", ".json", ".toml", ".yml", ".yaml", ".css", ".html"}
+ALLOWED_SUFFIXES = {".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".rs", ".c", ".h", ".java", ".kt", ".swift", ".md", ".txt", ".json", ".toml", ".yml", ".yaml", ".css", ".html", ".sh", ".bash"}
 BLOCKED_NAMES = {"credentials", "secrets", "passwords", "id_rsa", "id_ed25519", "authorized_keys", "known_hosts", "config.json", "token.json", "tokens.json", "credentials.json", "secrets.json", "package-lock.json"}
 RULES = (
     ("secret.private_key_marker", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----")),

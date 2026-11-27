@@ -160,6 +160,33 @@ class Suite(unittest.TestCase):
         (self.project / "data.bin").write_bytes(b"synthetic")
         self.assertEqual(self.scan(["data.bin"])["files"][0]["reason"], "unsupported_file_type")
 
+    def test_shell_script_scans_clean(self):
+        (self.project / "runner.sh").write_text("#!/bin/sh\necho synthetic\n")
+        report = self.scan(["runner.sh"])
+        self.assertTrue(report["complete"])
+        self.assertIn("sha256", report["files"][0])
+        self.assertEqual(report["candidate_findings"], 0)
+
+    def test_bash_suffix_scans(self):
+        (self.project / "helper.bash").write_text("#!/usr/bin/env bash\necho synthetic\n")
+        report = self.scan(["helper.bash"])
+        self.assertTrue(report["complete"])
+        self.assertIn("sha256", report["files"][0])
+
+    def test_shell_script_rules_apply(self):
+        raw = b"#!/bin/sh\neval (synthetic)\n"
+        findings = bg.inspect_source(raw)["findings"]
+        self.assertEqual(findings[0]["rule_id"], "code.dynamic_execution_candidate")
+
+    def test_shell_script_malformed_not_processed(self):
+        for raw in (b"\xff", b"a\x00b"):
+            with self.assertRaises(bg.BoundaryError):
+                bg.inspect_source(b"#!/bin/sh\n" + raw)
+
+    def test_shell_script_size_cap(self):
+        (self.project / "large.sh").write_bytes(b"a" * (bg.MAX_FILE_BYTES + 1))
+        self.assertEqual(self.scan(["large.sh"])["files"][0]["reason"], "file_limit")
+
     def test_missing_file_error_is_fixed_and_redacted(self):
         report = self.scan(["private-name.py"])
         self.assertFalse(report["complete"])
