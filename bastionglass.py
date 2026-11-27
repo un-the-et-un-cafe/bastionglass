@@ -15,7 +15,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -212,7 +212,13 @@ def inspect_source(raw: bytes) -> dict:
 
 
 def openssl_advisory_observation(version_text: object) -> dict:
-    """Bounded upstream 3.5 version review, not an exposure/backport verdict."""
+    """Bounded upstream 3.5 version review against the November 2026 advisories.
+
+    The November advisories (10, 17 and 24 Nov 2026) all name OpenSSL 3.5.10
+    as the 3.5-series fix; that release is scheduled for 1 Dec 2026, not yet
+    released as of the evidence date. This is a version review, not an
+    exposure/backport verdict.
+    """
     match = None
     if isinstance(version_text, str) and len(version_text) <= 80:
         match = re.fullmatch(
@@ -224,14 +230,14 @@ def openssl_advisory_observation(version_text: object) -> dict:
     if version is not None:
         status = "unknown_series_not_covered"
         if version[:2] == (3, 5):
-            status = "patch_status_review_required" if version < (3, 5, 9) else "no_older_version_flag_for_this_rule"
+            status = "patch_status_review_required" if version < (3, 5, 10) else "no_older_version_flag_for_this_rule"
     return {
         "component": "openssl", "observation_source": "python_ssl_linked_library",
         "observed_version": ".".join(map(str, version)) if version else "unknown",
-        "advisory_id": "CVE-2026-35189", "status": status,
-        "source": "https://openssl-library.org/news/secadv/20260929.txt",
-        "evidence_checked_on": "2026-10-31", "snapshot_freshness": _snapshot_freshness("2026-10-31"), "covered_series": "3.5",
-        "upstream_fixed_version": "3.5.9", "vendor_backports": "unknown",
+        "advisory_id": "CVE-2026-84786, CVE-2026-107494, CVE-2026-121482, CVE-2026-84785", "status": status,
+        "source": "https://openssl-library.org/news/secadv/20261124.txt",
+        "evidence_checked_on": "2026-11-27", "snapshot_freshness": _snapshot_freshness("2026-11-27"), "covered_series": "3.5",
+        "upstream_fixed_version": "3.5.10", "upstream_fixed_version_status": "release scheduled 2026-12-01", "vendor_backports": "unknown",
         "application_exposure": "unknown", "not_a_comprehensive_vulnerability_assessment": True,
     }
 
@@ -242,7 +248,7 @@ def runtime_observation() -> dict:
     advisories = []
     for component, observed, known_series, fixed, url in (
         ("python", python, (3, 12), (3, 12, 16), "https://www.python.org/downloads/release/python-31216/"),
-        ("expat", expat_version, (2,), (2, 9, 0), "https://www.python.org/downloads/release/python-31216/"),
+        ("expat", expat_version, (2,), (2, 10, 0), "https://seclists.org/oss-sec/2026/q4/469"),
     ):
         if observed[:len(known_series)] != known_series:
             status = "unknown_series_not_covered"
@@ -250,7 +256,7 @@ def runtime_observation() -> dict:
             status = "patch_status_review_required"
         else:
             status = "no_older_version_flag_for_this_rule"
-        advisories.append({"component": component, "status": status, "source": url, "evidence_checked_on": "2026-10-30", "snapshot_freshness": _snapshot_freshness("2026-10-30"), "vendor_backports": "unknown", "not_a_comprehensive_vulnerability_assessment": True})
+        advisories.append({"component": component, "status": status, "source": url, "evidence_checked_on": "2026-11-27", "snapshot_freshness": _snapshot_freshness("2026-11-27"), "vendor_backports": "unknown", "not_a_comprehensive_vulnerability_assessment": True})
     openssl = openssl_advisory_observation(getattr(ssl, "OPENSSL_VERSION", None))
     advisories.append(openssl)
     return {"python": ".".join(map(str, python)), "expat": ".".join(map(str, expat_version)), "openssl": openssl["observed_version"], "advisories": advisories}

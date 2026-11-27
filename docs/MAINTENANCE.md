@@ -29,9 +29,14 @@ The [capability roadmap](ROADMAP.md) describes broader future integrations. Each
 
 ## Advisory snapshot
 
-The initial curated rules reference Python's official 3.12.16 security release, checked 2026-10-30:
-https://www.python.org/downloads/release/python-31216/
+The curated rules were re-audited 2026-11-27 (G4) against current vendor sources:
 
-That release discusses compromised-CA distrust, archive-filter fixes and Expat 2.9.0. The scanner flags an older observed Python 3.12 or Expat 2.x version for **patch-status review**. It does not establish exploitability, absence of vendor backports, or compromise. Other Python series and dependencies are outside this two-rule snapshot. Runtime source dates are emitted in each advisory record. The snapshot does not update itself; maintainers must review official releases before relying on it later.
+- Python: 3.12.16 is still the newest 3.12 release (released 25 Oct 2026, source-only security release): https://www.python.org/downloads/release/python-31216/ — it discusses compromised-CA distrust (CVE-2026-115557), archive-filter fixes and Expat 2.9.0.
+- Expat: 2.10.0 is the current fixed version (released 2 Nov 2026, maintainer announcement): https://seclists.org/oss-sec/2026/q4/469 — it fixes CVE-2026-113351, CVE-2026-115506, CVE-2026-117610 and CVE-2026-118370. A 2.9.0 install now requires patch-status review.
+- OpenSSL 3.5: 3.5.10 is the announced fixed version (November 2026 advisories; release scheduled 1 Dec 2026, not yet released on the evidence date): https://openssl-library.org/news/secadv/20261124.txt — the cited advisory covers CVE-2026-84786, CVE-2026-107494, CVE-2026-121482 and CVE-2026-84785. A 3.5.9 install now requires patch-status review.
+
+The scanner flags an older observed Python 3.12, Expat 2.x or OpenSSL 3.5 version for **patch-status review**. It does not establish exploitability, absence of vendor backports, or compromise. Other Python series and dependencies are outside this snapshot. Runtime source dates are emitted in each advisory record. The snapshot does not update itself; maintainers must review official releases before relying on it later.
+
+Audit finding (27 Nov 2026): the 45-day freshness window is a staleness backstop, not a currency guarantee — the pre-G4 snapshot was still "current" by the calendar while its Expat and OpenSSL fixed versions were already superseded upstream. A new upstream security release for a covered component triggers a snapshot refresh on its own, before the calendar deadline does.
 
 A version update can break project compatibility. Prefer a provider-patched runtime or a reviewed isolated project environment. Never overwrite a managed platform interpreter as an incidental scanner action. Rebuild pinned environments and rerun project tests plus a clean restore before adoption; required downtime is unknown until measured.

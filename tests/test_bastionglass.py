@@ -340,7 +340,7 @@ class Suite(unittest.TestCase):
         for advisory in observation["advisories"]:
             self.assertEqual(advisory["vendor_backports"], "unknown")
             self.assertTrue(advisory["not_a_comprehensive_vulnerability_assessment"])
-            self.assertEqual(advisory["evidence_checked_on"], "2026-10-31" if advisory["component"] == "openssl" else "2026-10-30")
+            self.assertEqual(advisory["evidence_checked_on"], "2026-11-27")
 
     def test_advisory_snapshot_freshness_window(self):
         from datetime import date
@@ -349,6 +349,37 @@ class Suite(unittest.TestCase):
         self.assertEqual(bg._snapshot_freshness("2026-10-30", today=date(2026, 12, 15)), "advisory_snapshot_stale")
         self.assertEqual(bg._snapshot_freshness("not-a-date", today=date(2026, 11, 27)), "advisory_snapshot_date_unknown")
         self.assertEqual(bg._snapshot_freshness(None, today=date(2026, 11, 27)), "advisory_snapshot_date_unknown")
+
+    def test_g4_snapshot_evidence_refreshed_and_window(self):
+        from datetime import date
+        observation = bg.runtime_observation()
+        for advisory in observation["advisories"]:
+            self.assertEqual(advisory["evidence_checked_on"], "2026-11-27")
+        self.assertEqual(bg._snapshot_freshness("2026-11-27", today=date(2026, 11, 27)), "advisory_snapshot_current")
+        self.assertEqual(bg._snapshot_freshness("2026-11-27", today=date(2027, 1, 11)), "advisory_snapshot_current")
+        self.assertEqual(bg._snapshot_freshness("2026-11-27", today=date(2027, 1, 12)), "advisory_snapshot_stale")
+
+    def test_g4_expat_2100_boundary(self):
+        for version, expected in (((2, 10, 0), "no_older_version_flag_for_this_rule"),
+                                   ((2, 9, 0), "patch_status_review_required"),
+                                   ((2, 6, 1), "patch_status_review_required")):
+            with patch.object(bg.expat, "version_info", version):
+                observation = bg.runtime_observation()
+            advisory = next(item for item in observation["advisories"] if item["component"] == "expat")
+            self.assertEqual(advisory["status"], expected)
+            self.assertEqual(advisory["source"], "https://seclists.org/oss-sec/2026/q4/469")
+
+    def test_g4_openssl_november_advisory_set(self):
+        result = bg.openssl_advisory_observation("OpenSSL 3.5.10")
+        self.assertEqual(result["status"], "no_older_version_flag_for_this_rule")
+        self.assertEqual(result["source"], "https://openssl-library.org/news/secadv/20261124.txt")
+        self.assertEqual(result["evidence_checked_on"], "2026-11-27")
+        for cve in ("CVE-2026-84786", "CVE-2026-107494", "CVE-2026-121482", "CVE-2026-84785"):
+            self.assertIn(cve, result["advisory_id"])
+        self.assertNotIn("CVE-2026-35189", result["advisory_id"])
+        malformed = bg.openssl_advisory_observation("OpenSSL 3.5.10-dev")
+        self.assertEqual(malformed["status"], "unknown_unparseable_version")
+        self.assertEqual(malformed["observed_version"], "unknown")
 
     def test_runtime_advisories_carry_snapshot_freshness(self):
         observation = bg.runtime_observation()
@@ -359,8 +390,8 @@ class Suite(unittest.TestCase):
         import io
         from contextlib import redirect_stdout
         with patch.object(bg.sys, "version_info", (3, 12, 16)), \
-             patch.object(bg.expat, "version_info", (2, 9, 0)), \
-             patch.object(bg.ssl, "OPENSSL_VERSION", "OpenSSL 3.5.9"), \
+             patch.object(bg.expat, "version_info", (2, 10, 0)), \
+             patch.object(bg.ssl, "OPENSSL_VERSION", "OpenSSL 3.5.10"), \
              patch.object(bg, "_snapshot_freshness", lambda *_args, **_kwargs: "advisory_snapshot_stale"):
             output = io.StringIO()
             with redirect_stdout(output):
@@ -368,18 +399,20 @@ class Suite(unittest.TestCase):
         self.assertEqual(code, 1)
 
     def test_openssl_35_older_versions_require_review(self):
-        for version in ("3.5.0", "3.5.7", "3.5.8"):
+        for version in ("3.5.0", "3.5.7", "3.5.8", "3.5.9"):
             with self.subTest(version=version):
                 result = bg.openssl_advisory_observation("OpenSSL " + version)
                 self.assertEqual(result["status"], "patch_status_review_required")
                 self.assertEqual(result["observed_version"], version)
 
     def test_openssl_fixed_boundary_only_clears_version_flag(self):
-        for version in ("3.5.9", "3.5.10"):
+        for version in ("3.5.10", "3.5.11"):
             result = bg.openssl_advisory_observation("OpenSSL " + version)
             self.assertEqual(result["status"], "no_older_version_flag_for_this_rule")
             self.assertEqual(result["vendor_backports"], "unknown")
             self.assertEqual(result["application_exposure"], "unknown")
+            self.assertEqual(result["upstream_fixed_version"], "3.5.10")
+            self.assertEqual(result["upstream_fixed_version_status"], "release scheduled 2026-12-01")
             self.assertNotIn("safe", json.dumps(result))
 
     def test_openssl_other_series_remain_unknown(self):
@@ -419,8 +452,8 @@ class Suite(unittest.TestCase):
         import io
         from contextlib import redirect_stdout
         with patch.object(bg.sys, "version_info", (3, 12, 16)), \
-             patch.object(bg.expat, "version_info", (2, 9, 0)):
-            for version, expected in (("OpenSSL 3.5.8", 1), ("OpenSSL 3.5.9", 0)):
+             patch.object(bg.expat, "version_info", (2, 10, 0)):
+            for version, expected in (("OpenSSL 3.5.9", 1), ("OpenSSL 3.5.10", 0)):
                 output = io.StringIO()
                 with patch.object(bg.ssl, "OPENSSL_VERSION", version), redirect_stdout(output):
                     code = bg.main(["--workspace", str(self.workspace), "--project", "project", "--file", "safe.py"])
