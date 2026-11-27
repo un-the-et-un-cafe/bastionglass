@@ -43,6 +43,25 @@ COVERAGE = {
 }
 
 
+ADVISORY_SNAPSHOT_MAX_AGE_DAYS = 45
+
+
+def _snapshot_freshness(evidence_checked_on: object, today=None) -> str:
+    """An audited advisory snapshot is current only while its evidence is fresh.
+
+    The snapshot ships with the tool (no network access by design), so its
+    audited versions are the latest audited set only until the evidence ages
+    out; past the limit the snapshot reports itself stale instead of silently
+    pinning old versions.
+    """
+    try:
+        checked = datetime.strptime(evidence_checked_on, "%Y-%m-%d").date()
+    except (TypeError, ValueError):
+        return "advisory_snapshot_date_unknown"
+    today = today or datetime.now(timezone.utc).date()
+    return "advisory_snapshot_stale" if (today - checked).days > ADVISORY_SNAPSHOT_MAX_AGE_DAYS else "advisory_snapshot_current"
+
+
 class BoundaryError(Exception):
     """Fixed-code failure. Never include untrusted values or OS error text."""
 
@@ -211,7 +230,7 @@ def openssl_advisory_observation(version_text: object) -> dict:
         "observed_version": ".".join(map(str, version)) if version else "unknown",
         "advisory_id": "CVE-2026-35189", "status": status,
         "source": "https://openssl-library.org/news/secadv/20260929.txt",
-        "evidence_checked_on": "2026-10-31", "covered_series": "3.5",
+        "evidence_checked_on": "2026-10-31", "snapshot_freshness": _snapshot_freshness("2026-10-31"), "covered_series": "3.5",
         "upstream_fixed_version": "3.5.9", "vendor_backports": "unknown",
         "application_exposure": "unknown", "not_a_comprehensive_vulnerability_assessment": True,
     }
@@ -225,8 +244,13 @@ def runtime_observation() -> dict:
         ("python", python, (3, 12), (3, 12, 16), "https://www.python.org/downloads/release/python-31216/"),
         ("expat", expat_version, (2,), (2, 9, 0), "https://www.python.org/downloads/release/python-31216/"),
     ):
-        status = "patch_status_review_required" if observed[:len(known_series)] == known_series and observed < fixed else "no_older_version_flag_for_this_rule"
-        advisories.append({"component": component, "status": status, "source": url, "evidence_checked_on": "2026-10-30", "vendor_backports": "unknown", "not_a_comprehensive_vulnerability_assessment": True})
+        if observed[:len(known_series)] != known_series:
+            status = "unknown_series_not_covered"
+        elif observed < fixed:
+            status = "patch_status_review_required"
+        else:
+            status = "no_older_version_flag_for_this_rule"
+        advisories.append({"component": component, "status": status, "source": url, "evidence_checked_on": "2026-10-30", "snapshot_freshness": _snapshot_freshness("2026-10-30"), "vendor_backports": "unknown", "not_a_comprehensive_vulnerability_assessment": True})
     openssl = openssl_advisory_observation(getattr(ssl, "OPENSSL_VERSION", None))
     advisories.append(openssl)
     return {"python": ".".join(map(str, python)), "expat": ".".join(map(str, expat_version)), "openssl": openssl["observed_version"], "advisories": advisories}
@@ -324,7 +348,7 @@ def main(argv=None) -> int:
         print(json.dumps({"schema": "bastionglass.error.v1", "status": "not_scanned", "reason": str(error)}))
         return 2
     print(json.dumps(report, indent=2, sort_keys=True))
-    runtime_review = any(item["status"] == "patch_status_review_required" for item in report["runtime"]["advisories"])
+    runtime_review = any(item["status"] == "patch_status_review_required" or item.get("snapshot_freshness") == "advisory_snapshot_stale" for item in report["runtime"]["advisories"])
     return 0 if report["complete"] and not report["candidate_findings"] and not runtime_review else 1
 
 

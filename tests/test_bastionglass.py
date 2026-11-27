@@ -315,6 +315,31 @@ class Suite(unittest.TestCase):
             self.assertTrue(advisory["not_a_comprehensive_vulnerability_assessment"])
             self.assertEqual(advisory["evidence_checked_on"], "2026-10-31" if advisory["component"] == "openssl" else "2026-10-30")
 
+    def test_advisory_snapshot_freshness_window(self):
+        from datetime import date
+        self.assertEqual(bg._snapshot_freshness("2026-10-30", today=date(2026, 11, 27)), "advisory_snapshot_current")
+        self.assertEqual(bg._snapshot_freshness("2026-10-30", today=date(2026, 12, 14)), "advisory_snapshot_current")
+        self.assertEqual(bg._snapshot_freshness("2026-10-30", today=date(2026, 12, 15)), "advisory_snapshot_stale")
+        self.assertEqual(bg._snapshot_freshness("not-a-date", today=date(2026, 11, 27)), "advisory_snapshot_date_unknown")
+        self.assertEqual(bg._snapshot_freshness(None, today=date(2026, 11, 27)), "advisory_snapshot_date_unknown")
+
+    def test_runtime_advisories_carry_snapshot_freshness(self):
+        observation = bg.runtime_observation()
+        for advisory in observation["advisories"]:
+            self.assertIn(advisory["snapshot_freshness"], ("advisory_snapshot_current", "advisory_snapshot_stale", "advisory_snapshot_date_unknown"))
+
+    def test_stale_advisory_snapshot_requires_review_exit(self):
+        import io
+        from contextlib import redirect_stdout
+        with patch.object(bg.sys, "version_info", (3, 12, 16)), \
+             patch.object(bg.expat, "version_info", (2, 9, 0)), \
+             patch.object(bg.ssl, "OPENSSL_VERSION", "OpenSSL 3.5.9"), \
+             patch.object(bg, "_snapshot_freshness", lambda *_args, **_kwargs: "advisory_snapshot_stale"):
+            output = io.StringIO()
+            with redirect_stdout(output):
+                code = bg.main(["--workspace", str(self.workspace), "--project", "project", "--file", "safe.py"])
+        self.assertEqual(code, 1)
+
     def test_openssl_35_older_versions_require_review(self):
         for version in ("3.5.0", "3.5.7", "3.5.8"):
             with self.subTest(version=version):

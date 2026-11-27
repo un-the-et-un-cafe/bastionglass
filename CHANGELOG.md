@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased advisory snapshot freshness — 2026-11-27
+
+- Advisory observations now carry `snapshot_freshness`: an audited snapshot is `advisory_snapshot_current` for 45 days after its evidence date, then reports `advisory_snapshot_stale` (or `advisory_snapshot_date_unknown`); a stale snapshot requires review (CLI exit 1) instead of silently pinning old audited versions.
+- Python/Expat series outside the audited set now report `unknown_series_not_covered`, consistent with OpenSSL, instead of implying no version flag.
+- Add three regression tests (freshness window boundaries, freshness presence on every advisory, stale-snapshot exit code).
+- No network access, writes, new file scope or permissions.
+
 ## Unreleased home workspace boundary refinement — 2026-11-26
 
 - Permit an explicitly named workspace at least one level below a home root (for example /home/<user>/workspace); /home, a bare home root, system roots and any dot-component path remain rejected.
