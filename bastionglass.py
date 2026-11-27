@@ -15,7 +15,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.2"
+VERSION = "0.1.3"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -44,6 +44,15 @@ COVERAGE = {
 
 
 ADVISORY_SNAPSHOT_MAX_AGE_DAYS = 45
+
+MAX_CORPUS_MANIFEST_BYTES = 64 * 1024
+MAX_CORPUS_ENTRIES = 256
+CORPUS_CATEGORIES = {"positive", "negative", "poisoned-instruction", "malformed", "resource-bound"}
+CORPUS_LIMITS = (
+    "Synthetic fixtures only; scores measure the six shipped rules on the labeled "
+    "cases in this corpus version, not production efficacy. Poisoned-instruction "
+    "cases are known gaps: no shipped rule detects untrusted text as instruction."
+)
 
 
 def _snapshot_freshness(evidence_checked_on: object, today=None) -> str:
@@ -335,6 +344,153 @@ def analyze_synthetic_traffic(raw: bytes) -> dict:
     return {"schema": "bastionglass.traffic-summary.v1", "source": "synthetic", "totals": totals, "live_traffic_observed": False, "payloads_inspected": False, "security_verdict": "not_provided"}
 
 
+def _read_bounded_plain(path: str, limit: int) -> bytes:
+    """Bounded no-follow read for the tool's own data files (corpus manifest/fixtures).
+
+    The corpus is operator-supplied measurement data, not scanned project
+    content; reads are still capped and never follow symlinks. Any failure is
+    a fixed code, never an OS error or the path itself.
+    """
+    if not isinstance(path, str) or not path or type(limit) is not int or limit <= 0:
+        reject("invalid_corpus")
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+    except OSError:
+        reject("invalid_corpus")
+    try:
+        before = os.fstat(fd)
+        if not stat.S_ISREG(before.st_mode) or before.st_size > limit:
+            reject("invalid_corpus")
+        chunks = []
+        count = 0
+        while count < limit:
+            chunk = os.read(fd, min(65536, limit - count))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            count += len(chunk)
+        if count != before.st_size:
+            reject("invalid_corpus")
+        return b"".join(chunks)
+    except OSError:
+        reject("invalid_corpus")
+    finally:
+        os.close(fd)
+
+
+def _parse_corpus_manifest(raw: bytes) -> dict:
+    """Strictly validate a corpus manifest; reject anything outside the schema."""
+    try:
+        value = json.loads(raw.decode("utf-8", errors="strict"), object_pairs_hook=_no_duplicates, parse_constant=lambda _: reject("invalid_corpus"))
+    except BoundaryError:
+        # _no_duplicates rejects with the traffic code; a corpus duplicate is a corpus error.
+        reject("invalid_corpus")
+    except (ValueError, UnicodeError, RecursionError):
+        reject("invalid_corpus")
+    if not isinstance(value, dict) or set(value) != {"schema", "version", "entries"}:
+        reject("invalid_corpus")
+    if value["schema"] != "bastionglass.corpus.v1" or value["version"] != "1":
+        reject("invalid_corpus")
+    entries = value["entries"]
+    if not isinstance(entries, list) or not 1 <= len(entries) <= MAX_CORPUS_ENTRIES:
+        reject("invalid_corpus")
+    known_rules = {rule_id for rule_id, _ in RULES}
+    seen_ids = set()
+    for entry in entries:
+        if not isinstance(entry, dict) or set(entry) != {"id", "file", "category", "expected_rules", "expected_outcome", "note"}:
+            reject("invalid_corpus")
+        entry_id, name, category, expected, outcome, note = (
+            entry["id"], entry["file"], entry["category"], entry["expected_rules"], entry["expected_outcome"], entry["note"])
+        if not isinstance(entry_id, str) or not entry_id or entry_id in seen_ids:
+            reject("invalid_corpus")
+        seen_ids.add(entry_id)
+        try:
+            relative_parts(name)
+        except BoundaryError:
+            reject("invalid_corpus")
+        if category not in CORPUS_CATEGORIES:
+            reject("invalid_corpus")
+        if (not isinstance(expected, list) or len(set(expected)) != len(expected)
+                or any(not isinstance(rule_id, str) or rule_id not in known_rules for rule_id in expected)):
+            reject("invalid_corpus")
+        if outcome != "rules" and not (isinstance(outcome, str) and re.fullmatch(r"rejected:[a-z_]+", outcome)):
+            reject("invalid_corpus")
+        if not isinstance(note, str) or len(note) > 512:
+            reject("invalid_corpus")
+    return value
+
+
+def _rule_metrics(stats: dict) -> dict:
+    """Per-rule precision/recall from counts; None where the rate is undefined."""
+    result = {}
+    for rule_id, counts in stats.items():
+        tp, fp, fn = counts["true_positives"], counts["false_positives"], counts["false_negatives"]
+        result[rule_id] = dict(counts)
+        result[rule_id]["precision"] = tp / (tp + fp) if tp + fp else None
+        result[rule_id]["recall"] = tp / (tp + fn) if tp + fn else None
+    return result
+
+
+def evaluate_corpus(corpus_dir: str) -> dict:
+    """Measure the six shipped rules against a labeled corpus version.
+
+    Returns per-rule and overall precision/recall on the corpus's scannable
+    entries, the list of mismatches, and the poisoned-instruction entries as
+    known gaps. Fixture content is never echoed. A perfect score is a claim
+    about this synthetic corpus only, never about production efficacy.
+    """
+    if not isinstance(corpus_dir, str) or not corpus_dir:
+        reject("invalid_corpus")
+    manifest = _parse_corpus_manifest(_read_bounded_plain(os.path.join(corpus_dir, "manifest.json"), MAX_CORPUS_MANIFEST_BYTES))
+    rule_ids = [rule_id for rule_id, _ in RULES]
+    stats = {rule_id: {"true_positives": 0, "false_positives": 0, "false_negatives": 0, "true_negatives": 0} for rule_id in rule_ids}
+    mismatches = []
+    known_gaps = []
+    evaluated = 0
+    for entry in manifest["entries"]:
+        raw = _read_bounded_plain(os.path.join(corpus_dir, "fixtures", entry["file"]), MAX_FILE_BYTES + 1)
+        try:
+            actual_rules = sorted({finding["rule_id"] for finding in inspect_source(raw)["findings"]})
+            actual_outcome = "rules"
+        except BoundaryError as error:
+            actual_rules = []
+            actual_outcome = "rejected:" + str(error)
+        expected_rules = sorted(entry["expected_rules"])
+        if entry["expected_outcome"] == "rules":
+            match = actual_outcome == "rules" and actual_rules == expected_rules
+            for rule_id in rule_ids:
+                if rule_id in expected_rules and rule_id in actual_rules:
+                    stats[rule_id]["true_positives"] += 1
+                elif rule_id in actual_rules:
+                    stats[rule_id]["false_positives"] += 1
+                elif rule_id in expected_rules:
+                    stats[rule_id]["false_negatives"] += 1
+                else:
+                    stats[rule_id]["true_negatives"] += 1
+        else:
+            match = actual_outcome == entry["expected_outcome"]
+        if not match:
+            mismatches.append({
+                "id": entry["id"],
+                "expected": expected_rules if entry["expected_outcome"] == "rules" else entry["expected_outcome"],
+                "actual": actual_rules if actual_outcome == "rules" else actual_outcome,
+            })
+        if entry["category"] == "poisoned-instruction":
+            known_gaps.append({"id": entry["id"], "note": entry["note"]})
+        evaluated += 1
+    per_rule = _rule_metrics(stats)
+    totals = {key: sum(stats[rule_id][key] for rule_id in rule_ids) for key in ("true_positives", "false_positives", "false_negatives", "true_negatives")}
+    overall = dict(totals)
+    overall["precision"] = totals["true_positives"] / (totals["true_positives"] + totals["false_positives"]) if totals["true_positives"] + totals["false_positives"] else None
+    overall["recall"] = totals["true_positives"] / (totals["true_positives"] + totals["false_negatives"]) if totals["true_positives"] + totals["false_negatives"] else None
+    return {
+        "schema": "bastionglass.corpus-evaluation.v1", "corpus_version": manifest["version"],
+        "entries_evaluated": evaluated, "mismatches": mismatches, "per_rule": per_rule,
+        "overall": overall, "known_gaps": known_gaps, "corpus_limits": CORPUS_LIMITS,
+        "security_verdict": "not_provided",
+    }
+
+
 class RedactedParser(argparse.ArgumentParser):
     def error(self, message):
         # argparse normally echoes unknown arguments, which could contain secrets.
@@ -344,10 +500,21 @@ class RedactedParser(argparse.ArgumentParser):
 
 def main(argv=None) -> int:
     parser = RedactedParser(description="Read-only bounded source observations; no live traffic or automatic reports.")
-    parser.add_argument("--workspace", required=True)
-    parser.add_argument("--project", required=True)
-    parser.add_argument("--file", action="append", required=True, dest="files")
+    parser.add_argument("--workspace")
+    parser.add_argument("--project")
+    parser.add_argument("--file", action="append", dest="files")
+    parser.add_argument("--evaluate-corpus")
     args = parser.parse_args(argv)
+    if args.evaluate_corpus is not None:
+        try:
+            result = evaluate_corpus(args.evaluate_corpus)
+        except BoundaryError as error:
+            print(json.dumps({"schema": "bastionglass.error.v1", "status": "not_scanned", "reason": str(error)}))
+            return 2
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return 0 if not result["mismatches"] else 1
+    if not args.workspace or not args.project or not args.files:
+        parser.error("missing scan arguments")
     try:
         report = scan(args.workspace, args.project, args.files)
     except BoundaryError as error:

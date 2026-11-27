@@ -2,6 +2,14 @@
 
 Candidate date: 2026-10-30. This file records reproducible local checks, not certification.
 
+## Labeled evaluation corpus v1 (G5) — 2026-11-28
+
+- `python3 -m unittest discover -s tests -v`: **77 tests passed** on Python 3.12.3, including nine new corpus tests (shipped-corpus clean evaluation, false-positive/false-negative metric effects, malformed manifest variants, malformed-fixture rejection recording, resource bounds, symlink rejection, non-echoing output, CLI exit codes).
+- `python3 bastionglass.py --evaluate-corpus corpus/v1`: exit 0; 20/20 labeled expectations match; per-rule and overall precision/recall 1.0 (9 true positives, 93 true negatives, 0 false positives/negatives); poisoned-instruction entries listed as known gaps. The score is a claim about this 20-case synthetic corpus only, not about production efficacy.
+- `python3 -m py_compile bastionglass.py tests/test_bastionglass.py` and `git diff --check`: passed.
+- All fixture values are synthetic (`synthetic_…`, `example.invalid`, fake tokens); no real credential, token, key or host is in the corpus.
+- Pending independent review; this increment requires a fresh check before publication, as with earlier increments.
+
 ## Private linked OpenSSL advisory increment — 2026-10-31
 
 - 54 local unit tests passed, including eight new tests: older upstream 3.5 versions, fixed boundary, uncovered series, invalid/vendor/prerelease/oversized input, standard-date normalization, linked-library provenance, private-suffix non-echoing and CLI review-flag behavior.

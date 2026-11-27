@@ -1,6 +1,15 @@
 # Changelog
 
-Versions are tagged in git (Jakob's standing rule, 27 Nov 2026): **v0.1.0** = the original release state (4ca0a1f); **v0.1.1** = the hardened state after G1 (boundary), G2 (advisory freshness) and G3 (shell-script coverage); **v0.1.2** = the refreshed advisory snapshot after G4 (below). The in-code VERSION follows the tag.
+Versions are tagged in git (Jakob's standing rule, 27 Nov 2026): **v0.1.0** = the original release state (4ca0a1f); **v0.1.1** = the hardened state after G1 (boundary), G2 (advisory freshness) and G3 (shell-script coverage); **v0.1.2** = the refreshed advisory snapshot after G4; **v0.1.3** = the labeled evaluation corpus after G5 (below). The in-code VERSION follows the tag.
+
+## Unreleased labeled evaluation corpus v1 (G5) — 2026-11-28
+
+- New `corpus/v1/`: 20 versioned fixtures with expected outcomes — 7 positive (one per rule, plus a three-rule case), 6 negative benign lookalikes, 3 poisoned-instruction cases, 2 malformed, 2 resource-bound — and a strict manifest (`bastionglass.corpus.v1`).
+- New `evaluate_corpus` measurement (`python3 bastionglass.py --evaluate-corpus corpus/v1`, exit 0 clean / 1 mismatches / 2 malformed corpus): per-rule and overall precision/recall on the corpus only, mismatches listed, fixture content never echoed. Shipped corpus evaluates clean: 20/20 expectations match, precision/recall 1.0 per rule and overall (9 true positives, 93 true negatives, 0 false positives/negatives).
+- Poisoned-instruction fixtures (AGENTS.md-style setup-script instruction, issue-style package-install request, curl exfiltration script) are recorded as **known gaps**, not detections: no shipped rule detects prose instructions or curl-pipe-to-shell patterns. Background: Stackness 18 Nov 2026 (poisoned AGENTS.md got agents to run a setup script in 4–5 of 5–10 runs) and Bitdefender's 22 poisoned repos. Corpus limits are published with every score, per the ROADMAP Phase-2 gate.
+- Corpus reads are bounded (64 KiB manifest, 256 entries, fixture reads capped at the per-file limit + 1 byte), never follow symlinks, and reject duplicate manifest keys, unknown rules, bad categories, traversal file names and oversized inputs with the fixed `invalid_corpus` code.
+- Add nine regression tests per the Phase-1 gate (shipped-corpus clean evaluation, false-positive/false-negative metric effects, malformed manifest variants, malformed-fixture rejection recording, resource bounds, symlink rejection, non-echoing output, CLI exit codes). Suite: 77 tests.
+- No network access, writes, enforcement or new permissions; observation only.
 
 ## Unreleased advisory snapshot refresh (G4) — 2026-11-27
 

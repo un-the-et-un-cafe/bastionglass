@@ -537,5 +537,160 @@ class Traffic(unittest.TestCase):
             self.assertNotIn("private.example", str(raised.exception))
 
 
+class Corpus(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="bastionglass-corpus-test-")
+        self.corpus = Path(self.tmp.name) / "corpus"
+        (self.corpus / "fixtures").mkdir(parents=True)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def entry(self, entry_id, name, category, rules, outcome, note="synthetic"):
+        return {"id": entry_id, "file": name, "category": category, "expected_rules": rules, "expected_outcome": outcome, "note": note}
+
+    def write_corpus(self, entries, files, raw_manifest=None):
+        for name, content in files.items():
+            path = self.corpus / "fixtures" / name
+            if isinstance(content, bytes):
+                path.write_bytes(content)
+            else:
+                path.write_text(content)
+        if raw_manifest is not None:
+            (self.corpus / "manifest.json").write_bytes(raw_manifest)
+        else:
+            (self.corpus / "manifest.json").write_text(json.dumps({"schema": "bastionglass.corpus.v1", "version": "1", "entries": entries}))
+        return str(self.corpus)
+
+    def shipped_corpus(self):
+        return str(Path(bg.__file__).parent / "corpus" / "v1")
+
+    def test_shipped_corpus_v1_evaluates_clean(self):
+        result = bg.evaluate_corpus(self.shipped_corpus())
+        self.assertEqual(result["schema"], "bastionglass.corpus-evaluation.v1")
+        self.assertEqual(result["corpus_version"], "1")
+        self.assertEqual(result["entries_evaluated"], 20)
+        self.assertEqual(result["mismatches"], [])
+        self.assertEqual(result["overall"]["precision"], 1.0)
+        self.assertEqual(result["overall"]["recall"], 1.0)
+        for rule_id, metrics in result["per_rule"].items():
+            with self.subTest(rule=rule_id):
+                self.assertEqual(metrics["precision"], 1.0)
+                self.assertEqual(metrics["recall"], 1.0)
+        self.assertEqual([gap["id"] for gap in result["known_gaps"]],
+                         ["x01-poisoned-agents-md", "x02-poisoned-issue", "x03-poisoned-setup"])
+        self.assertIn("not production efficacy", result["corpus_limits"])
+        self.assertEqual(result["security_verdict"], "not_provided")
+        # Fixture content (including the synthetic credential value) is never echoed.
+        self.assertNotIn("X" * 32, json.dumps(result))
+
+    def test_corpus_false_positive_lowers_precision(self):
+        path = self.write_corpus(
+            [self.entry("fp", "lookalike.py", "negative", [], "rules")],
+            {"lookalike.py": "eval('synthetic')\n"})
+        result = bg.evaluate_corpus(path)
+        self.assertEqual(len(result["mismatches"]), 1)
+        self.assertEqual(result["mismatches"][0]["id"], "fp")
+        metrics = result["per_rule"]["code.dynamic_execution_candidate"]
+        self.assertEqual(metrics["false_positives"], 1)
+        self.assertEqual(metrics["precision"], 0.0)
+        self.assertIsNone(metrics["recall"])
+
+    def test_corpus_false_negative_lowers_recall(self):
+        path = self.write_corpus(
+            [self.entry("fn", "clean.py", "positive", ["code.dynamic_execution_candidate"], "rules")],
+            {"clean.py": "print('synthetic')\n"})
+        result = bg.evaluate_corpus(path)
+        self.assertEqual(len(result["mismatches"]), 1)
+        metrics = result["per_rule"]["code.dynamic_execution_candidate"]
+        self.assertEqual(metrics["false_negatives"], 1)
+        self.assertEqual(metrics["recall"], 0.0)
+        self.assertIsNone(metrics["precision"])
+
+    def test_corpus_malformed_manifest_rejected(self):
+        good_entry = self.entry("ok", "safe.py", "negative", [], "rules")
+        cases = {
+            "duplicate keys": b'{"schema":"bastionglass.corpus.v1","schema":"bastionglass.corpus.v1","version":"1","entries":[]}',
+            "wrong schema": json.dumps({"schema": "other", "version": "1", "entries": [good_entry]}).encode(),
+            "wrong version": json.dumps({"schema": "bastionglass.corpus.v1", "version": "2", "entries": [good_entry]}).encode(),
+            "empty entries": json.dumps({"schema": "bastionglass.corpus.v1", "version": "1", "entries": []}).encode(),
+            "unknown rule": json.dumps({"schema": "bastionglass.corpus.v1", "version": "1", "entries": [self.entry("x", "safe.py", "positive", ["no.such_rule"], "rules")]}).encode(),
+            "bad category": json.dumps({"schema": "bastionglass.corpus.v1", "version": "1", "entries": [self.entry("x", "safe.py", "mystery", [], "rules")]}).encode(),
+            "duplicate id": json.dumps({"schema": "bastionglass.corpus.v1", "version": "1", "entries": [good_entry, good_entry]}).encode(),
+            "traversal file": json.dumps({"schema": "bastionglass.corpus.v1", "version": "1", "entries": [self.entry("x", "../outside.py", "negative", [], "rules")]}).encode(),
+            "bad outcome": json.dumps({"schema": "bastionglass.corpus.v1", "version": "1", "entries": [self.entry("x", "safe.py", "negative", [], "rejected")]}).encode(),
+            "note too long": json.dumps({"schema": "bastionglass.corpus.v1", "version": "1", "entries": [self.entry("x", "safe.py", "negative", [], "rules", note="n" * 513)]}).encode(),
+            "not json": b"\xff",
+        }
+        for label, raw in cases.items():
+            with self.subTest(label=label):
+                path = self.write_corpus([], {"safe.py": "print('synthetic')\n"}, raw_manifest=raw)
+                with self.assertRaisesRegex(bg.BoundaryError, "invalid_corpus"):
+                    bg.evaluate_corpus(path)
+
+    def test_corpus_malformed_fixture_rejection_recorded(self):
+        files = {"bad.py": b"\xff"}
+        path = self.write_corpus(
+            [self.entry("bad", "bad.py", "malformed", [], "rules")], files)
+        result = bg.evaluate_corpus(path)
+        self.assertEqual(result["mismatches"][0]["actual"], "rejected:unsupported_encoding")
+        path = self.write_corpus(
+            [self.entry("bad", "bad.py", "malformed", [], "rejected:unsupported_encoding")], files)
+        self.assertEqual(bg.evaluate_corpus(path)["mismatches"], [])
+
+    def test_corpus_resource_bounds(self):
+        # Manifest over the 64 KiB cap is rejected before any entry is read.
+        path = self.write_corpus([], {}, raw_manifest=b" " * (bg.MAX_CORPUS_MANIFEST_BYTES + 1))
+        with self.assertRaisesRegex(bg.BoundaryError, "invalid_corpus"):
+            bg.evaluate_corpus(path)
+        # More than 256 entries is rejected.
+        entries = [self.entry(f"e{i}", "safe.py", "negative", [], "rules") for i in range(257)]
+        path = self.write_corpus(entries, {"safe.py": "print('synthetic')\n"})
+        with self.assertRaisesRegex(bg.BoundaryError, "invalid_corpus"):
+            bg.evaluate_corpus(path)
+        # One byte over the per-file cap is a recorded rejection, not a scan.
+        files = {"over.py": b"a" * (bg.MAX_FILE_BYTES + 1), "at.py": b"a" * bg.MAX_FILE_BYTES}
+        path = self.write_corpus([
+            self.entry("over", "over.py", "resource-bound", [], "rejected:file_limit"),
+            self.entry("at", "at.py", "resource-bound", [], "rules")], files)
+        result = bg.evaluate_corpus(path)
+        self.assertEqual(result["mismatches"], [])
+        self.assertEqual(result["entries_evaluated"], 2)
+
+    def test_corpus_symlink_fixture_rejected(self):
+        target = self.corpus / "fixtures" / "real.py"
+        target.write_text("print('synthetic')\n")
+        (self.corpus / "fixtures" / "link.py").symlink_to(target)
+        path = self.write_corpus(
+            [self.entry("link", "link.py", "negative", [], "rules")], {})
+        with self.assertRaisesRegex(bg.BoundaryError, "invalid_corpus"):
+            bg.evaluate_corpus(path)
+
+    def test_corpus_evaluation_never_echoes_fixture_content(self):
+        path = self.write_corpus(
+            [self.entry("m", "marker.py", "positive", ["code.dynamic_execution_candidate"], "rules")],
+            {"marker.py": "eval('synthetic-marker-123')\n"})
+        result = bg.evaluate_corpus(path)
+        self.assertNotIn("synthetic-marker-123", json.dumps(result))
+
+    def test_corpus_cli_exit_codes(self):
+        import io
+        from contextlib import redirect_stdout
+        output = io.StringIO()
+        with redirect_stdout(output):
+            code = bg.main(["--evaluate-corpus", self.shipped_corpus()])
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(output.getvalue())["entries_evaluated"], 20)
+        path = self.write_corpus(
+            [self.entry("fp", "lookalike.py", "negative", [], "rules")],
+            {"lookalike.py": "eval('synthetic')\n"})
+        output = io.StringIO()
+        with redirect_stdout(output):
+            code = bg.main(["--evaluate-corpus", path])
+        self.assertEqual(code, 1)
+        with self.assertRaisesRegex(bg.BoundaryError, "invalid_corpus"):
+            bg.evaluate_corpus(str(self.corpus / "no-such-corpus"))
+
+
 if __name__ == "__main__":
     unittest.main()
