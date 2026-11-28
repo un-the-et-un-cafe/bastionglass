@@ -2,6 +2,15 @@
 
 Candidate date: 2026-10-30. This file records reproducible local checks, not certification.
 
+## Compatibility matrix verification (G11) — 2026-11-28
+
+- `python3 -m unittest discover -s tests -v`: **109 tests passed** on Python 3.12.3, including seven new compatibility-matrix tests (matrix Python row names the verified runtime and date, no stale 3.12.14 claim, verification-record runtime values, verification-record suite count matches discovery, shipped corpora evaluate clean on this runtime, runtime-observation consistency, version/tag consistency).
+- `python3 bastionglass.py --evaluate-corpus corpus/v1`: exit 0; 20/20 labeled expectations match; per-rule and overall precision/recall 1.0. `python3 bastionglass.py --evaluate-corpus corpus/v2`: exit 0; 27/27 labeled expectations match; per-rule and overall precision/recall 1.0 (pipe-to-shell rule TP 2). The scores are claims about these synthetic corpora only, not about production efficacy.
+- Runtime observed on this VM: Python 3.12.3, Expat 2.6.1, SQLite 3.45.1, OpenSSL 3.0.13. Python/Expat/SQLite all predate their upstream fixed versions and correctly flag `patch_status_review_required`; the linked OpenSSL is the 3.0 series, outside the covered 3.5 rule, so the advisory observation correctly reports `unknown_series_not_covered`.
+- Research check 28 Nov 2026: Python 3.12.16 (25 Oct 2026) is still the newest 3.12 release (docs.python.org changelog; endoflife.date); no new upstream 3.12 release since G4. OpenSSL 3.5.10 release still scheduled 1 Dec 2026 (G12 trigger unchanged).
+- `python3 -m py_compile bastionglass.py tests/test_bastionglass.py tests/test_adapter_design.py tests/test_g8_proposal.py tests/test_g11_compat_matrix.py` and `git diff --check`: passed.
+- Pending independent review; this increment requires a fresh check before publication, as with earlier increments.
+
 ## Labeled evaluation corpus v1 (G5) — 2026-11-28
 
 - `python3 -m unittest discover -s tests -v`: **77 tests passed** on Python 3.12.3, including nine new corpus tests (shipped-corpus clean evaluation, false-positive/false-negative metric effects, malformed manifest variants, malformed-fixture rejection recording, resource bounds, symlink rejection, non-echoing output, CLI exit codes).

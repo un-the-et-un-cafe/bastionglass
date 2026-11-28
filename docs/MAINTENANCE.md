@@ -18,14 +18,24 @@ The [capability roadmap](ROADMAP.md) describes broader future integrations. Each
 
 | Surface | v0 evidence | Required future check |
 |---|---|---|
-| POSIX descriptor-relative filesystem | Tested in the current workspace | Repeat boundary/race tests after runtime changes |
-| Python 3.12+ standard library | Current tests run on Python 3.12.14 | Confirm provider backports or a patched environment before untrusted processing |
+| POSIX descriptor-relative filesystem | Tested in the current workspace — re-verified 28 Nov 2026 (G11): full suite green on this VM, including boundary/race tests | Repeat boundary/race tests after runtime changes |
+| Python 3.12+ standard library | Verified 28 Nov 2026 (G11): full suite passes on Python 3.12.3 on this VM (see verification record below); the earlier claim of a newer patch release was wrong for this VM and is removed | Confirm provider backports or a patched environment before untrusted processing |
 | Windows filesystem | Not supported by this implementation | Separate handle/reparse-point design and tests; do not weaken checks for compatibility |
 | Host kernel/container runtime | Unknown; not inspected | Provider confirmation, not absence of a CLI binary |
 | Dot tool/connector requests | Not observed | Provider-supported, authorized telemetry contract |
 | Live network payloads | Not observed or captured | Separate privacy/security/legal review and supported capture mechanism |
 | Browser TLS/session state | Not inspected | Do not extract cookies or install interception certificates |
 | Remote API billing/credits | Not inspected | Separate authorized accounting source |
+
+## Verification record (G11 — 28 Nov 2026)
+
+Runtime observed on this VM at verification time: Python 3.12.3, Expat 2.6.1, SQLite 3.45.1, OpenSSL 3.0.13. Full suite: **109 tests passed** on Python 3.12.3 (`python3 -m unittest discover -s tests`, including seven new compatibility-matrix tests). Corpus evaluations on this runtime: v1 20/20 and v2 27/27 expectations match, per-rule and overall precision/recall 1.0.
+
+- Python 3.12.3, Expat 2.6.1 and SQLite 3.45.1 all predate their upstream fixed versions (3.12.16, 2.10.0, 3.54.0), so the tool's runtime observation correctly flags each `patch_status_review_required` — the matrix no longer implies a patched runtime.
+- The VM links OpenSSL 3.0.13, a series outside the covered 3.5 rule, so the advisory observation correctly reports `unknown_series_not_covered` for it — an honest coverage statement, not a patch verdict. The 3.5-series rule (fixed version 3.5.10, release due 1 Dec 2026) is unaffected.
+- The other matrix rows were re-checked, not re-measured: Windows remains unsupported, the host kernel/container runtime remains uninspected, Dot tool/connector requests, live network payloads, browser TLS/session state and remote API billing remain unobserved — no new evidence changes those rows, and none is claimed.
+
+Audit finding (28 Nov 2026, G11 rotating pass — compatibility / advisory freshness): Python 3.12.16 (released 25 Oct 2026) is still the newest 3.12 release, re-checked against the python.org changelog and endoflife.date on 28 Nov 2026 — no new upstream 3.12 release since G4, so no snapshot change is needed; distro advisories since then (AlmaLinux ALSA-2026:98615, 16 Nov 2026; SUSE python312 update) are downstream backports and do not change the upstream boundary. OpenSSL 3.5.10 is still scheduled for release 1 Dec 2026 (1300–1700 UTC); that release remains the G12 trigger. A second staleness source was found and fixed in this run: `docs/ROADMAP.md` still named the current executable v0.1.6 after G10 had already made it v0.1.7 — version lines in docs now have a consistency test (G11) so a missed bump fails the suite instead of going stale silently.
 
 ## Advisory snapshot
 
