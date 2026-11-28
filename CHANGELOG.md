@@ -1,6 +1,15 @@
 # Changelog
 
-Versions are tagged in git (Jakob's standing rule, 27 Nov 2026): **v0.1.0** = the original release state (4ca0a1f); **v0.1.1** = the hardened state after G1 (boundary), G2 (advisory freshness) and G3 (shell-script coverage); **v0.1.2** = the refreshed advisory snapshot after G4; **v0.1.3** = the labeled evaluation corpus after G5; **v0.1.4** = the expanded advisory coverage after G6 (below). The in-code VERSION follows the tag.
+Versions are tagged in git (Jakob's standing rule, 27 Nov 2026): **v0.1.0** = the original release state (4ca0a1f); **v0.1.1** = the hardened state after G1 (boundary), G2 (advisory freshness) and G3 (shell-script coverage); **v0.1.2** = the refreshed advisory snapshot after G4; **v0.1.3** = the labeled evaluation corpus after G5; **v0.1.4** = the expanded advisory coverage after G6; **v0.1.5** = the Phase-2 adapter design after G7 (below). The in-code VERSION follows the tag.
+
+## Unreleased Phase-2 adapter design (G7) — 2026-11-28
+
+- New `docs/ADAPTERS.md`: the opt-in adapter interface design for provider-authorised event sources and maintained scanners, per the ROADMAP Phase-2 gate. Document only — no adapter code ships, no telemetry is connected, and this design authorises no adapter; each adapter needs its own threat-model delta, tests and owner sign-off before it ships.
+- Contract: local-only transport (one bounded JSON document, 64 KiB / 256 events, schema `bastionglass.adapter-event.v1`); metadata fields only; whole-event rejection on any forbidden field (message/session content, credentials, file contents beyond a hash, absolute paths, network payloads, personal data, executable content) with a fixed code, no echo, and adapter disable after 3 forbidden-field events in one document; per-adapter opt-in with full permission/field/retention preview, pinned identity (name, version, content hash), and immediate owner stop; retention limited to the emitted report — no persistent adapter store in Phase 2; fail-closed failure modes with dropped events counted.
+- Research grounding: November 2026 disclosures — VS Code 1.145.3 MCP flaws (CVE-2026-120779 9.6, CVE-2026-114171 8.8, CVE-2026-119983 8.8), AgentScope CVE-2026-123022 (caller-supplied MCP `command` spawned as a process), Copilot trailing-dot bypass CVE-2026-103572, and the `@atedone/workspace-context` / `@ifasn/*-doc-mcp` / `pyprig` / `hypert` supply-chain clusters — each mapped to a design rule (adapter output is untrusted data, never code; no executable fields; identity pinning; path validation identical to workspace paths).
+- Add a planned adapter boundary row to `docs/THREAT_MODEL.md` (design only; the implemented boundaries are unchanged).
+- Add seven design-document tests (required Phase-2 gate sections, forbidden-field list, whole-event rejection, no-executable-fields rule, non-goals, version/tag consistency). Suite: 90 tests.
+- No network access, writes, enforcement, subprocess use or new permissions; observation only. The no-network/no-subprocess invariant was re-verified in this run's audit (stdlib imports only; the only URL strings are advisory source citations in data, never fetched).
 
 ## Unreleased advisory coverage expansion (G6) — 2026-11-28
 
