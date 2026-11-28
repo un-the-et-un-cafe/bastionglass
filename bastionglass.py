@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.5"
+VERSION = "0.1.6"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -32,6 +32,13 @@ RULES = (
     ("code.shell_execution_candidate", re.compile(r"\bshell\s*=\s*True\b|\bos\.system\s*\(")),
     ("code.unsafe_deserialization_candidate", re.compile(r"\bpickle\.(?:load|loads)\s*\(")),
     ("code.tls_verification_disabled_candidate", re.compile(r"\bverify\s*=\s*False\b|_create_unverified_context\s*\(")),
+    # Download-and-pipe-to-shell: a remote fetch whose output is executed without
+    # a local file ever existing (curl/wget piped straight into a shell). A
+    # candidate only: legitimate installers use this pattern too, and the rule
+    # says nothing about the URL's trustworthiness. Deliberately narrow: the
+    # download must be curl/wget and the pipe target a shell interpreter, so
+    # "curl ... | jq" and "echo ... | sh" do not fire. G9, 28 Nov 2026.
+    ("code.remote_pipe_to_shell_candidate", re.compile(r"\b(?:curl|wget)\b[^\r\n|]*\|\s*(?:sudo\s+)?(?:/(?:usr/)?bin/)?(?:sh|bash|zsh|dash)\b")),
 )
 COVERAGE = {
     "live_network_capture": "not_implemented",
@@ -50,7 +57,7 @@ MAX_CORPUS_MANIFEST_BYTES = 64 * 1024
 MAX_CORPUS_ENTRIES = 256
 CORPUS_CATEGORIES = {"positive", "negative", "poisoned-instruction", "malformed", "resource-bound"}
 CORPUS_LIMITS = (
-    "Synthetic fixtures only; scores measure the six shipped rules on the labeled "
+    "Synthetic fixtures only; scores measure the shipped rules on the labeled "
     "cases in this corpus version, not production efficacy. Poisoned-instruction "
     "cases are known gaps: no shipped rule detects untrusted text as instruction."
 )
@@ -471,7 +478,7 @@ def _rule_metrics(stats: dict) -> dict:
 
 
 def evaluate_corpus(corpus_dir: str) -> dict:
-    """Measure the six shipped rules against a labeled corpus version.
+    """Measure the shipped rules against a labeled corpus version.
 
     Returns per-rule and overall precision/recall on the corpus's scannable
     entries, the list of mismatches, and the poisoned-instruction entries as

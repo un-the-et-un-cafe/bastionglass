@@ -29,7 +29,7 @@ The synthetic traffic API accepts bytes directly, validates a fixed JSON schema 
 
 ## Resource ceilings
 
-128 files; 256 KiB per file; 4 MiB total source bytes read, including failed/raced reads; 512 UTF-8 bytes per relative path and at most 12 components. Source reports contain at most six rule entries per observed file. Traffic fixtures: 64 KiB, at most 256 events, maximum 2^30 bytes as a numeric measurement per event. These are **input limits**, not CPU/RAM quotas enforced by an external sandbox.
+128 files; 256 KiB per file; 4 MiB total source bytes read, including failed/raced reads; 512 UTF-8 bytes per relative path and at most 12 components. Source reports contain at most seven rule entries per observed file. Traffic fixtures: 64 KiB, at most 256 events, maximum 2^30 bytes as a numeric measurement per event. These are **input limits**, not CPU/RAM quotas enforced by an external sandbox.
 
 ## Planned adapter boundary (design only, G7)
 
@@ -39,7 +39,7 @@ model stays ahead of the code:
 
 | Boundary | Planned behavior | Limit |
 |---|---|---|
-| Adapter output → findings | Adapter documents are untrusted input: exact schema `bastionglass.adapter-event.v1`, bounded (64 KiB, 256 events), metadata fields only, forbidden fields reject the whole event, no executable fields, no network fetch, no subprocess spawn by the tool | An adapter is a new trust boundary, not a trusted component; its findings are observations only, and a compromised or malicious adapter must not be able to execute code, exfiltrate content, or launder claims into proven vulnerabilities. Each adapter needs its own threat-model delta, tests and owner sign-off before it ships (ADAPTERS.md §12). |
+| Adapter output → findings | Adapter documents are untrusted input: exact schema `bastionglass.adapter-event.v1`, bounded (64 KiB, 256 events), metadata fields only, forbidden fields reject the whole event, no executable fields, no network fetch, no subprocess spawn by the tool | An adapter is a new trust boundary, not a trusted component; its findings are observations only, and a compromised or malicious adapter must not be able to execute code, exfiltrate content, or launder claims into proven vulnerabilities. Each adapter needs its own threat-model delta, tests and owner sign-off before it ships (ADAPTERS.md §12). Loopback binding is not authentication: the week of 16–22 Nov 2026 disclosures show DNS rebinding letting a visited web page reach a localhost-bound MCP server with the server's own credentials, so any future adapter transport needs caller authentication (Origin check / token), not just a loopback bind. |
 
 ## Current scope and enduring boundaries
 
