@@ -2,6 +2,15 @@
 
 Candidate date: 2026-10-30. This file records reproducible local checks, not certification.
 
+## Eighth heuristic rule — environment/secret exfiltration (G13) — 2026-11-28
+
+- `python3 -m unittest discover -s tests -v`: **114 tests passed** on Python 3.12.3, including five new environment-exfiltration rule tests (detection across five patterns, five negatives, scan-level `.sh` case, malformed rejection, size cap) and version-consistency updates to 0.1.9.
+- `python3 bastionglass.py --evaluate-corpus corpus/v1`: exit 0; 20/20 labeled expectations match; per-rule and overall precision/recall 1.0, with the G9 and G13 rules' per-rule rates undefined (null) there as expected — v1 predates both rules. `python3 bastionglass.py --evaluate-corpus corpus/v2`: exit 0; 27/27 labeled expectations match; overall precision/recall 1.0, with only the G13 rule's per-rule rates undefined (null) there until corpus v3 (G14). The scores are claims about these synthetic corpora only, not about production efficacy.
+- Runtime observed on this VM: Python 3.12.3, Expat 2.6.1, SQLite 3.45.1, OpenSSL 3.0.13 — unchanged from G11; no snapshot change.
+- Research check 28 Nov 2026: OpenSSL 3.5.10 still scheduled 1 Dec 2026 (1300–1700 UTC, G12 trigger unchanged); Dynv prompt-injection lab, 1 Nov 2026 (a poisoned page makes an obedient agent leak a workspace `.env` in plaintext; egress restriction is what stops it); AWS bulletin 24 Nov 2026, CVE-2026-135614 (`awslabs.ecs-mcp-server` before 0.1.36 returned ECS task-definition environment values without the intended redaction); MCP stdio servers inherit the parent's full environment by default.
+- `python3 -m py_compile bastionglass.py tests/test_bastionglass.py tests/test_adapter_design.py tests/test_g8_proposal.py tests/test_g11_compat_matrix.py` and `git diff --check`: passed.
+- Pending independent review; this increment requires a fresh check before publication, as with earlier increments.
+
 ## Compatibility matrix verification (G11) — 2026-11-28
 
 - `python3 -m unittest discover -s tests -v`: **109 tests passed** on Python 3.12.3, including seven new compatibility-matrix tests (matrix Python row names the verified runtime and date, no stale 3.12.14 claim, verification-record runtime values, verification-record suite count matches discovery, shipped corpora evaluate clean on this runtime, runtime-observation consistency, version/tag consistency).

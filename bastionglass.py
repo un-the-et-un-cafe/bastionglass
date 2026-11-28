@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.8"
+VERSION = "0.1.9"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -39,6 +39,22 @@ RULES = (
     # download must be curl/wget and the pipe target a shell interpreter, so
     # "curl ... | jq" and "echo ... | sh" do not fire. G9, 28 Nov 2026.
     ("code.remote_pipe_to_shell_candidate", re.compile(r"\b(?:curl|wget)\b[^\r\n|]*\|\s*(?:sudo\s+)?(?:/(?:usr/)?bin/)?(?:sh|bash|zsh|dash)\b")),
+    # Environment/secret exfiltration: an environment dump or a secret file
+    # sent toward a network tool, or a secret file posted as curl/wget data
+    # (env/printenv piped to curl/wget/nc/ncat/socat; cat of a .env, key,
+    # credentials/secrets file or /etc/passwd|shadow piped the same way;
+    # curl/wget -d/--data/--upload-file/-T of such a file). A candidate
+    # only: "env | curl" without a data flag does not itself transmit stdin,
+    # and legitimate diagnostics pipe env output to local tools — the rule
+    # flags the exfiltration shape, not a proven leak, and says nothing
+    # about the destination's trustworthiness. Deliberately narrow:
+    # "env | grep", "cat .env | head", "curl -d @payload.json" and
+    # "set | curl" do not fire. G13, 28 Nov 2026.
+    ("code.env_exfiltration_candidate", re.compile(
+        r"(?:\b(?:env|printenv)\b[^\r\n|]*\|\s*(?:sudo\s+)?(?:curl|wget|nc|ncat|socat)\b"
+        r"|\bcat\s+[^\r\n|]*?(?:\.env\b|id_rsa|id_ed25519|credentials|secrets|/etc/passwd|/etc/shadow|\.pem\b)[^\r\n|]*\|\s*(?:sudo\s+)?(?:curl|wget|nc|ncat|socat)\b"
+        r"|\b(?:curl|wget)\b[^\r\n|]*?(?:-d|--data(?:-binary)?|--upload-file|-T|--post-file)\s+@(?:[^\s'\"]*?(?:\.env\b|id_rsa|id_ed25519|credentials|secrets|/etc/passwd|/etc/shadow|\.pem\b)))"
+    )),
 )
 COVERAGE = {
     "live_network_capture": "not_implemented",

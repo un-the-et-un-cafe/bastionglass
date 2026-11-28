@@ -12,8 +12,8 @@ Independent security assessment and, where appropriate, external certification a
 
 - Explicit workspace, project and file manifest. No recursive discovery of a home directory, credentials, Git history or unrelated projects.
 - Component-by-component directory opens with `O_NOFOLLOW`; regular single-link files only. Symlinks, hardlinks, special files and dot paths are rejected.
-- Bounded UTF-8 source scanning with seven small, auditable heuristic rules. Findings contain rule identifiers and counts, not matching text or paths.
-- Python, Expat and OpenSSL version observations, with two dated, curated patch-review rules. Vendor backports and host configuration remain unknown.
+- Bounded UTF-8 source scanning with eight small, auditable heuristic rules. Findings contain rule identifiers and counts, not matching text or paths.
+- Python, Expat, OpenSSL and SQLite version observations, with four dated, curated patch-review rules. Vendor backports and host configuration remain unknown.
 - Read-only comparison against a separately reviewed, manifest-bound hash baseline. Hash matches never establish safety.
 - Strict **synthetic-only** traffic-event analysis. It rejects payload, URL, hostname, IP, cookie and credential fields instead of attempting unreliable redaction.
 - No application network calls, subprocess execution, package installation, privilege changes, file modification, self-update or external reporting.

@@ -29,7 +29,7 @@ The synthetic traffic API accepts bytes directly, validates a fixed JSON schema 
 
 ## Resource ceilings
 
-128 files; 256 KiB per file; 4 MiB total source bytes read, including failed/raced reads; 512 UTF-8 bytes per relative path and at most 12 components. Source reports contain at most seven rule entries per observed file. Traffic fixtures: 64 KiB, at most 256 events, maximum 2^30 bytes as a numeric measurement per event. These are **input limits**, not CPU/RAM quotas enforced by an external sandbox.
+128 files; 256 KiB per file; 4 MiB total source bytes read, including failed/raced reads; 512 UTF-8 bytes per relative path and at most 12 components. Source reports contain at most one entry per rule per observed file. Traffic fixtures: 64 KiB, at most 256 events, maximum 2^30 bytes as a numeric measurement per event. These are **input limits**, not CPU/RAM quotas enforced by an external sandbox.
 
 ## Planned adapter boundary (design only, G7)
 
