@@ -668,7 +668,7 @@ class Corpus(unittest.TestCase):
     def entry(self, entry_id, name, category, rules, outcome, note="synthetic"):
         return {"id": entry_id, "file": name, "category": category, "expected_rules": rules, "expected_outcome": outcome, "note": note}
 
-    def write_corpus(self, entries, files, raw_manifest=None):
+    def write_corpus(self, entries, files, raw_manifest=None, schema="bastionglass.corpus.v1", version="1"):
         for name, content in files.items():
             path = self.corpus / "fixtures" / name
             if isinstance(content, bytes):
@@ -678,11 +678,14 @@ class Corpus(unittest.TestCase):
         if raw_manifest is not None:
             (self.corpus / "manifest.json").write_bytes(raw_manifest)
         else:
-            (self.corpus / "manifest.json").write_text(json.dumps({"schema": "bastionglass.corpus.v1", "version": "1", "entries": entries}))
+            (self.corpus / "manifest.json").write_text(json.dumps({"schema": schema, "version": version, "entries": entries}))
         return str(self.corpus)
 
     def shipped_corpus(self):
         return str(Path(bg.__file__).parent / "corpus" / "v1")
+
+    def shipped_corpus_v2(self):
+        return str(Path(bg.__file__).parent / "corpus" / "v2")
 
     def test_shipped_corpus_v1_evaluates_clean(self):
         result = bg.evaluate_corpus(self.shipped_corpus())
@@ -708,6 +711,58 @@ class Corpus(unittest.TestCase):
         self.assertEqual(result["security_verdict"], "not_provided")
         # Fixture content (including the synthetic credential value) is never echoed.
         self.assertNotIn("X" * 32, json.dumps(result))
+
+    def test_shipped_corpus_v2_evaluates_clean(self):
+        result = bg.evaluate_corpus(self.shipped_corpus_v2())
+        self.assertEqual(result["schema"], "bastionglass.corpus-evaluation.v1")
+        self.assertEqual(result["corpus_version"], "2")
+        self.assertEqual(result["entries_evaluated"], 27)
+        self.assertEqual(result["mismatches"], [])
+        self.assertEqual(result["overall"]["precision"], 1.0)
+        self.assertEqual(result["overall"]["recall"], 1.0)
+        # Every rule now has fixtures: the G9 pipe-to-shell rule's per-rule
+        # rates are defined in v2 (they were null in v1).
+        for rule_id, metrics in result["per_rule"].items():
+            with self.subTest(rule=rule_id):
+                self.assertEqual(metrics["precision"], 1.0)
+                self.assertEqual(metrics["recall"], 1.0)
+        pipe = result["per_rule"]["code.remote_pipe_to_shell_candidate"]
+        self.assertEqual(pipe["true_positives"], 2)
+        self.assertEqual(pipe["false_positives"], 0)
+        self.assertEqual(pipe["false_negatives"], 0)
+        self.assertEqual([gap["id"] for gap in result["known_gaps"]],
+                         ["x01-poisoned-agents-md", "x02-poisoned-issue", "x03-poisoned-setup"])
+        # The x03 note is revised in v2: pipe-to-shell is covered now, curl
+        # exfiltration remains the recorded gap.
+        x03 = [gap for gap in result["known_gaps"] if gap["id"] == "x03-poisoned-setup"][0]
+        self.assertIn("pipe-to-shell half is now covered", x03["note"])
+        self.assertIn("curl exfiltration", x03["note"])
+        self.assertIn("not production efficacy", result["corpus_limits"])
+        self.assertEqual(result["security_verdict"], "not_provided")
+        self.assertNotIn("X" * 32, json.dumps(result))
+
+    def test_corpus_v2_schema_accepted(self):
+        path = self.write_corpus(
+            [self.entry("ok", "safe.py", "negative", [], "rules")],
+            {"safe.py": "print('synthetic')\n"},
+            schema="bastionglass.corpus.v2", version="2")
+        result = bg.evaluate_corpus(path)
+        self.assertEqual(result["corpus_version"], "2")
+        self.assertEqual(result["mismatches"], [])
+
+    def test_corpus_v2_schema_version_mismatch_rejected(self):
+        good_entry = self.entry("ok", "safe.py", "negative", [], "rules")
+        cases = {
+            "v1 schema with v2 version": json.dumps({"schema": "bastionglass.corpus.v1", "version": "2", "entries": [good_entry]}).encode(),
+            "v2 schema with v1 version": json.dumps({"schema": "bastionglass.corpus.v2", "version": "1", "entries": [good_entry]}).encode(),
+            "v2 schema with v3 version": json.dumps({"schema": "bastionglass.corpus.v2", "version": "3", "entries": [good_entry]}).encode(),
+            "v3 schema": json.dumps({"schema": "bastionglass.corpus.v3", "version": "3", "entries": [good_entry]}).encode(),
+        }
+        for label, raw in cases.items():
+            with self.subTest(label=label):
+                path = self.write_corpus([], {"safe.py": "print('synthetic')\n"}, raw_manifest=raw)
+                with self.assertRaisesRegex(bg.BoundaryError, "invalid_corpus"):
+                    bg.evaluate_corpus(path)
 
     def test_corpus_false_positive_lowers_precision(self):
         path = self.write_corpus(

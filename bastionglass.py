@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.6"
+VERSION = "0.1.7"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -435,7 +435,10 @@ def _parse_corpus_manifest(raw: bytes) -> dict:
         reject("invalid_corpus")
     if not isinstance(value, dict) or set(value) != {"schema", "version", "entries"}:
         reject("invalid_corpus")
-    if value["schema"] != "bastionglass.corpus.v1" or value["version"] != "1":
+    if (value["schema"], value["version"]) not in {
+            ("bastionglass.corpus.v1", "1"),
+            ("bastionglass.corpus.v2", "2"),
+    }:
         reject("invalid_corpus")
     entries = value["entries"]
     if not isinstance(entries, list) or not 1 <= len(entries) <= MAX_CORPUS_ENTRIES:
