@@ -1,6 +1,15 @@
 # Changelog
 
-Versions are tagged in git (Jakob's standing rule, 27 Nov 2026): **v0.1.0** = the original release state (4ca0a1f); **v0.1.1** = the hardened state after G1 (boundary), G2 (advisory freshness) and G3 (shell-script coverage); **v0.1.2** = the refreshed advisory snapshot after G4; **v0.1.3** = the labeled evaluation corpus after G5 (below). The in-code VERSION follows the tag.
+Versions are tagged in git (Jakob's standing rule, 27 Nov 2026): **v0.1.0** = the original release state (4ca0a1f); **v0.1.1** = the hardened state after G1 (boundary), G2 (advisory freshness) and G3 (shell-script coverage); **v0.1.2** = the refreshed advisory snapshot after G4; **v0.1.3** = the labeled evaluation corpus after G5; **v0.1.4** = the expanded advisory coverage after G6 (below). The in-code VERSION follows the tag.
+
+## Unreleased advisory coverage expansion (G6) — 2026-11-28
+
+- Fourth curated runtime patch-review rule: SQLite library, observed via Python's linked `sqlite3.sqlite_version_info` (stdlib only — the observation reads the version tuple, never opens a database; no network, subprocess or new file access).
+- The October 2026 CVE batch (disclosed 30 Oct 2026; Fedora/ALMA advisories 24 Nov 2026) fixed in upstream 3.54.0: ten library issues — CVE-2026-119371 (CTE stack exhaustion), CVE-2026-119372 (FTS3 use-after-free), CVE-2026-119373 (FTS5 heap overflow), CVE-2026-119374 (corrupted FTS5 index code execution), CVE-2026-119375 (WAL information disclosure), CVE-2026-119376 (COLLATE stack exhaustion), CVE-2026-119377 (USING-clause authorization bypass), CVE-2026-119378 (R-Tree use-after-free), CVE-2026-119379 (session-changeset code execution), CVE-2026-119591 (VALUES stack exhaustion). Covered series 3.x; SQLite below 3.54.0 yields `patch_status_review_required`; other series yield `unknown_series_not_covered`.
+- CVE-2026-119586 (arbitrary command execution via the CLI shell `.recover` command) is deliberately NOT in the library rule's advisory set: it affects the sqlite3 CLI shell through 3.54.1, and the library observation does not assess the shell. It is carried as an explicit `cli_shell_note` with its upstream shell fix version unverified on the evidence date (2026-11-28), so a 3.54.0 library is never misread as clearing it.
+- Evidence date 2026-11-28 for the SQLite advisory only; Python/Expat/OpenSSL keep 2026-11-27. The snapshot is now mixed-date: each advisory's 45-day freshness is computed from its own evidence date (SQLite current until 12 Jan 2027; the G4 trio until 11 Jan 2027).
+- Add six regression tests per the Phase-1 gate (3.54.0 boundary, advisory set + shell-note separation, other-series unknown, unparseable/non-echoing inputs, linked-library observation, CLI exit-code effect). Generalize two existing tests that assumed a uniform snapshot (per-component evidence dates; advisory lookup by component, not list position). Suite: 83 tests.
+- No network access, writes, enforcement or new permissions; observation only.
 
 ## Unreleased labeled evaluation corpus v1 (G5) — 2026-11-28
 

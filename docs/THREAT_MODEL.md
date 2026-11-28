@@ -15,7 +15,7 @@ Credentials, private source/data, customer content, integrity of reviewed work, 
 | Source → findings | Strict UTF-8, bounded content, fixed rule IDs/counts, no matching values or filenames | Selected heuristics miss obfuscated, encoded, contextual and novel threats; comments can match |
 | Opened object → digest | Compare size, inode/device and modification/change metadata before/after reading | Not an atomic filesystem snapshot; same-user adversarial races are not comprehensively defeated |
 | Baseline → comparison | Explicitly supplied ordered manifest/hash binding; no auto-approval or writes | A compromised or unreviewed baseline cannot establish trust |
-| Runtime → advisory status | Public version observations plus two fixed, dated comparisons | No complete CVE database; backports, trust stores, host runtime and kernel remain unknown |
+| Runtime → advisory status | Public version observations plus four fixed, dated comparisons | No complete CVE database; backports, trust stores, host runtime and kernel remain unknown |
 | Synthetic events → traffic summary | Exact keys/enums, no raw endpoints/payload, aggregate counts only | No live traffic or TLS plaintext is observed |
 | Findings → outside parties | No transport or submission implementation | Human/private review and applicable approval required before any future disclosure |
 

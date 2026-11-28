@@ -10,12 +10,13 @@ import json
 import os
 from pathlib import PurePosixPath
 import re
+import sqlite3
 import stat
 import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.3"
+VERSION = "0.1.4"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -251,6 +252,42 @@ def openssl_advisory_observation(version_text: object) -> dict:
     }
 
 
+def sqlite_advisory_observation(version_info: object) -> dict:
+    """Bounded upstream 3.x library version review against the October 2026 CVE batch.
+
+    The 30 Oct 2026 disclosures name SQLite before 3.54.0 as affected by ten
+    library issues (stack exhaustion via CTEs/COLLATE/VALUES, FTS3/FTS5
+    use-after-free and heap overflow, R-Tree use-after-free, session-changeset
+    code execution, WAL information disclosure, USING-clause authorization
+    bypass); 3.54.0 is the upstream fixed version. This observes only the
+    library version linked into Python's sqlite3 module — it never opens a
+    database. CVE-2026-119586 is a CLI-shell `.recover` command injection, not
+    a library issue, so it is recorded separately and is not cleared by the
+    3.54.0 library boundary: the shell is affected through 3.54.1 and its
+    upstream shell fix version was unverified on the evidence date. This is a
+    version review, not an exposure/backport verdict.
+    """
+    version = None
+    if type(version_info) is tuple and len(version_info) == 3 and all(type(part) is int and 0 <= part <= 999 for part in version_info):
+        version = version_info
+    status = "unknown_unparseable_version"
+    if version is not None:
+        status = "unknown_series_not_covered"
+        if version[0] == 3:
+            status = "patch_status_review_required" if version < (3, 54, 0) else "no_older_version_flag_for_this_rule"
+    return {
+        "component": "sqlite", "observation_source": "python_sqlite3_linked_library",
+        "observed_version": ".".join(map(str, version)) if version else "unknown",
+        "advisory_id": "CVE-2026-119371, CVE-2026-119372, CVE-2026-119373, CVE-2026-119374, CVE-2026-119375, CVE-2026-119376, CVE-2026-119377, CVE-2026-119378, CVE-2026-119379, CVE-2026-119591", "status": status,
+        "source": "https://lwn.net/Articles/1109389/",
+        "evidence_checked_on": "2026-11-28", "snapshot_freshness": _snapshot_freshness("2026-11-28"), "covered_series": "3",
+        "upstream_fixed_version": "3.54.0",
+        "cli_shell_note": "CVE-2026-119586 affects the sqlite3 CLI shell .recover command through 3.54.1; this library observation does not assess the shell and its upstream shell fix version was unverified on the evidence date",
+        "vendor_backports": "unknown",
+        "application_exposure": "unknown", "not_a_comprehensive_vulnerability_assessment": True,
+    }
+
+
 def runtime_observation() -> dict:
     python = tuple(sys.version_info[:3])
     expat_version = tuple(expat.version_info)
@@ -268,7 +305,9 @@ def runtime_observation() -> dict:
         advisories.append({"component": component, "status": status, "source": url, "evidence_checked_on": "2026-11-27", "snapshot_freshness": _snapshot_freshness("2026-11-27"), "vendor_backports": "unknown", "not_a_comprehensive_vulnerability_assessment": True})
     openssl = openssl_advisory_observation(getattr(ssl, "OPENSSL_VERSION", None))
     advisories.append(openssl)
-    return {"python": ".".join(map(str, python)), "expat": ".".join(map(str, expat_version)), "openssl": openssl["observed_version"], "advisories": advisories}
+    sqlite = sqlite_advisory_observation(sqlite3.sqlite_version_info)
+    advisories.append(sqlite)
+    return {"python": ".".join(map(str, python)), "expat": ".".join(map(str, expat_version)), "openssl": openssl["observed_version"], "sqlite": sqlite["observed_version"], "advisories": advisories}
 
 
 def scan(workspace: str, project: str, files: list[str]) -> dict:

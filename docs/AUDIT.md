@@ -33,6 +33,8 @@ All named tests are in `tests/test_bastionglass.py`.
 | Redacted reports/errors | `test_safe_scan_has_no_contents_or_paths`, `test_missing_file_error_is_fixed_and_redacted`, `test_invalid_cli_arguments_are_redacted` |
 | Explicit baseline binding | `test_hash_baseline_is_read_only_and_explicit`, `test_baseline_scope_or_incomplete_cannot_match` |
 | Runtime evidence limits | `test_runtime_observation_labels_backports_and_coverage_unknown` |
+| SQLite library advisory review | `test_g6_sqlite_3540_boundary`, `test_g6_sqlite_advisory_set`, `test_g6_sqlite_other_series_remain_unknown`, `test_g6_sqlite_unparseable_not_echoed`, `test_g6_sqlite_runtime_uses_linked_library`, `test_g6_sqlite_review_flag_affects_cli_exit_without_vulnerability_verdict` |
+| Advisory snapshot freshness | `test_advisory_snapshot_freshness_window`, `test_g4_snapshot_evidence_refreshed_and_window`, `test_runtime_advisories_carry_snapshot_freshness`, `test_stale_advisory_snapshot_requires_review_exit` |
 | No network/subprocess imports | `test_no_subprocess_or_network_imports` (structural check only, not a sandbox) |
 | Synthetic-only traffic | `test_live_input_rejected`, `test_aggregate_only` |
 | No private network fields | `test_payload_and_destination_fields_rejected`, `test_unknown_enums_rejected` |

@@ -337,10 +337,11 @@ class Suite(unittest.TestCase):
     def test_runtime_observation_labels_backports_and_coverage_unknown(self):
         observation = bg.runtime_observation()
         self.assertRegex(observation["python"], r"^\d+\.\d+\.\d+$")
+        expected_evidence = {"python": "2026-11-27", "expat": "2026-11-27", "openssl": "2026-11-27", "sqlite": "2026-11-28"}
         for advisory in observation["advisories"]:
             self.assertEqual(advisory["vendor_backports"], "unknown")
             self.assertTrue(advisory["not_a_comprehensive_vulnerability_assessment"])
-            self.assertEqual(advisory["evidence_checked_on"], "2026-11-27")
+            self.assertEqual(advisory["evidence_checked_on"], expected_evidence[advisory["component"]])
 
     def test_advisory_snapshot_freshness_window(self):
         from datetime import date
@@ -354,10 +355,16 @@ class Suite(unittest.TestCase):
         from datetime import date
         observation = bg.runtime_observation()
         for advisory in observation["advisories"]:
-            self.assertEqual(advisory["evidence_checked_on"], "2026-11-27")
+            if advisory["component"] == "sqlite":
+                self.assertEqual(advisory["evidence_checked_on"], "2026-11-28")
+            else:
+                self.assertEqual(advisory["evidence_checked_on"], "2026-11-27")
         self.assertEqual(bg._snapshot_freshness("2026-11-27", today=date(2026, 11, 27)), "advisory_snapshot_current")
         self.assertEqual(bg._snapshot_freshness("2026-11-27", today=date(2027, 1, 11)), "advisory_snapshot_current")
         self.assertEqual(bg._snapshot_freshness("2026-11-27", today=date(2027, 1, 12)), "advisory_snapshot_stale")
+        self.assertEqual(bg._snapshot_freshness("2026-11-28", today=date(2026, 11, 28)), "advisory_snapshot_current")
+        self.assertEqual(bg._snapshot_freshness("2026-11-28", today=date(2027, 1, 12)), "advisory_snapshot_current")
+        self.assertEqual(bg._snapshot_freshness("2026-11-28", today=date(2027, 1, 13)), "advisory_snapshot_stale")
 
     def test_g4_expat_2100_boundary(self):
         for version, expected in (((2, 10, 0), "no_older_version_flag_for_this_rule"),
@@ -437,7 +444,7 @@ class Suite(unittest.TestCase):
     def test_openssl_runtime_uses_linked_library_not_cli(self):
         with patch.object(bg.ssl, "OPENSSL_VERSION", "OpenSSL 3.5.8 29 Sep 2026"):
             report = bg.runtime_observation()
-        result = report["advisories"][-1]
+        result = next(item for item in report["advisories"] if item["component"] == "openssl")
         self.assertEqual(report["openssl"], "3.5.8")
         self.assertEqual(result["observation_source"], "python_ssl_linked_library")
         self.assertEqual(result["status"], "patch_status_review_required")
@@ -452,10 +459,77 @@ class Suite(unittest.TestCase):
         import io
         from contextlib import redirect_stdout
         with patch.object(bg.sys, "version_info", (3, 12, 16)), \
-             patch.object(bg.expat, "version_info", (2, 10, 0)):
+             patch.object(bg.expat, "version_info", (2, 10, 0)), \
+             patch.object(bg.sqlite3, "sqlite_version_info", (3, 54, 0)):
             for version, expected in (("OpenSSL 3.5.9", 1), ("OpenSSL 3.5.10", 0)):
                 output = io.StringIO()
                 with patch.object(bg.ssl, "OPENSSL_VERSION", version), redirect_stdout(output):
+                    code = bg.main(["--workspace", str(self.workspace), "--project", "project", "--file", "safe.py"])
+                self.assertEqual(code, expected)
+                self.assertEqual(json.loads(output.getvalue())["security_verdict"], "not_provided")
+
+    def test_g6_sqlite_3540_boundary(self):
+        for version, expected in (((3, 54, 0), "no_older_version_flag_for_this_rule"),
+                                   ((3, 54, 1), "no_older_version_flag_for_this_rule"),
+                                   ((3, 53, 4), "patch_status_review_required"),
+                                   ((3, 45, 1), "patch_status_review_required")):
+            with self.subTest(version=version):
+                result = bg.sqlite_advisory_observation(version)
+                self.assertEqual(result["status"], expected)
+                self.assertEqual(result["observed_version"], ".".join(map(str, version)))
+                self.assertEqual(result["upstream_fixed_version"], "3.54.0")
+                self.assertEqual(result["covered_series"], "3")
+
+    def test_g6_sqlite_advisory_set(self):
+        result = bg.sqlite_advisory_observation((3, 54, 0))
+        self.assertEqual(result["status"], "no_older_version_flag_for_this_rule")
+        self.assertEqual(result["source"], "https://lwn.net/Articles/1109389/")
+        self.assertEqual(result["evidence_checked_on"], "2026-11-28")
+        self.assertEqual(result["observation_source"], "python_sqlite3_linked_library")
+        for cve in ("CVE-2026-119371", "CVE-2026-119372", "CVE-2026-119373", "CVE-2026-119374",
+                    "CVE-2026-119375", "CVE-2026-119376", "CVE-2026-119377", "CVE-2026-119378",
+                    "CVE-2026-119379", "CVE-2026-119591"):
+            self.assertIn(cve, result["advisory_id"])
+        # CVE-2026-119586 is a CLI-shell .recover issue, not a library issue:
+        # it must not be cleared by the 3.54.0 library boundary.
+        self.assertNotIn("CVE-2026-119586", result["advisory_id"])
+        self.assertIn("CVE-2026-119586", result["cli_shell_note"])
+        self.assertIn("through 3.54.1", result["cli_shell_note"])
+        self.assertEqual(result["vendor_backports"], "unknown")
+        self.assertEqual(result["application_exposure"], "unknown")
+
+    def test_g6_sqlite_other_series_remain_unknown(self):
+        for version in ((2, 8, 17), (4, 0, 0)):
+            with self.subTest(version=version):
+                result = bg.sqlite_advisory_observation(version)
+                self.assertEqual(result["status"], "unknown_series_not_covered")
+
+    def test_g6_sqlite_unparseable_not_echoed(self):
+        for value in (None, 354, "3.54.0", (3, 54), (3, 54, 0, 1), (3.0, 54, 0),
+                      (3, 54, -1), (3, 54, 1000), (3, 54, "0"), "3.45.1 /private/synthetic-marker"):
+            with self.subTest(value=value):
+                result = bg.sqlite_advisory_observation(value)
+                self.assertEqual(result["status"], "unknown_unparseable_version")
+                self.assertEqual(result["observed_version"], "unknown")
+                self.assertNotIn("synthetic-marker", json.dumps(result))
+
+    def test_g6_sqlite_runtime_uses_linked_library(self):
+        with patch.object(bg.sqlite3, "sqlite_version_info", (3, 53, 0)):
+            report = bg.runtime_observation()
+        result = next(item for item in report["advisories"] if item["component"] == "sqlite")
+        self.assertEqual(report["sqlite"], "3.53.0")
+        self.assertEqual(result["observation_source"], "python_sqlite3_linked_library")
+        self.assertEqual(result["status"], "patch_status_review_required")
+
+    def test_g6_sqlite_review_flag_affects_cli_exit_without_vulnerability_verdict(self):
+        import io
+        from contextlib import redirect_stdout
+        with patch.object(bg.sys, "version_info", (3, 12, 16)), \
+             patch.object(bg.expat, "version_info", (2, 10, 0)), \
+             patch.object(bg.ssl, "OPENSSL_VERSION", "OpenSSL 3.5.10"):
+            for version, expected in (((3, 45, 1), 1), ((3, 54, 0), 0)):
+                output = io.StringIO()
+                with patch.object(bg.sqlite3, "sqlite_version_info", version), redirect_stdout(output):
                     code = bg.main(["--workspace", str(self.workspace), "--project", "project", "--file", "safe.py"])
                 self.assertEqual(code, expected)
                 self.assertEqual(json.loads(output.getvalue())["security_verdict"], "not_provided")
