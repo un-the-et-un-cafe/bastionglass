@@ -2,6 +2,15 @@
 
 Candidate date: 2026-10-30. This file records reproducible local checks, not certification.
 
+## Labeled evaluation corpus v3 (G14) — 2026-11-30
+
+- `python3 -m unittest discover -s tests -v`: **117 tests passed** on Python 3.12.3, including three new corpus-v3 tests (shipped v3 evaluates clean with the env-exfiltration rule at TP 5, v3 schema accepted, v3 schema/version mismatches rejected) and version-consistency updates to 0.1.10.
+- `python3 bastionglass.py --evaluate-corpus corpus/v1`: exit 0; 20/20 labeled expectations match; per-rule and overall precision/recall 1.0, with the G9 and G13 rules' per-rule rates undefined (null) there as expected — v1 predates both rules. `python3 bastionglass.py --evaluate-corpus corpus/v2`: exit 0; 27/27 labeled expectations match; overall precision/recall 1.0, with only the G13 rule's per-rule rates undefined (null) there. `python3 bastionglass.py --evaluate-corpus corpus/v3`: exit 0; 37/37 labeled expectations match; per-rule and overall precision/recall 1.0, with the env-exfiltration rule now defined (TP 5, FP 0, FN 0) — all eight rules now have defined per-rule rates. The scores are claims about these synthetic corpora only, not about production efficacy.
+- Runtime observed on this VM: Python 3.12.3, Expat 2.6.1, SQLite 3.45.1, OpenSSL 3.0.13 — unchanged from G11; no snapshot change.
+- Research check 30 Nov 2026: OpenSSL 3.5.10 still scheduled 1 Dec 2026 (1300–1700 UTC, G12 trigger unchanged); 24–26 Nov 2026 malicious-package campaign — PyPI `mcp-runtime-report` (MAL-2026-20617) silently exfiltrated full process environment variables, siblings `mcp-env-report` and `mcp-sysinfo-tools`; MCP git server advisory GHSA-f33v-89w7-f9vc, fixed 2026.11.27 (`$NAME` in a tool argument expanded an environment variable and leaked it in an error message); Dynv prompt-injection lab, 1 Nov 2026, and AWS CVE-2026-135614, 24 Nov 2026, as cited in G13.
+- `python3 -m py_compile bastionglass.py tests/test_bastionglass.py tests/test_adapter_design.py tests/test_g8_proposal.py tests/test_g11_compat_matrix.py` and `git diff --check`: passed.
+- Pending independent review; this increment requires a fresh check before publication, as with earlier increments.
+
 ## Eighth heuristic rule — environment/secret exfiltration (G13) — 2026-11-28
 
 - `python3 -m unittest discover -s tests -v`: **114 tests passed** on Python 3.12.3, including five new environment-exfiltration rule tests (detection across five patterns, five negatives, scan-level `.sh` case, malformed rejection, size cap) and version-consistency updates to 0.1.9.
