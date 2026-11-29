@@ -952,6 +952,84 @@ class Corpus(unittest.TestCase):
         with self.assertRaisesRegex(bg.BoundaryError, "invalid_corpus"):
             bg.evaluate_corpus(path)
 
+    def test_corpus_hardlinked_fixture_rejected(self):
+        # G15 parity: a fixture with more than one link is rejected, the
+        # same as a scanned project file in read_source.
+        target = self.corpus / "fixtures" / "real.py"
+        target.write_text("print('synthetic')\n")
+        os.link(target, self.corpus / "fixtures" / "hard.py")
+        path = self.write_corpus(
+            [self.entry("hard", "hard.py", "negative", [], "rules")], {})
+        with self.assertRaisesRegex(bg.BoundaryError, "invalid_corpus"):
+            bg.evaluate_corpus(path)
+        # The hard link also poisons the original name: both names share
+        # the inode, so both reads are rejected, not just the new one.
+        path = self.write_corpus(
+            [self.entry("real", "real.py", "negative", [], "rules")], {})
+        with self.assertRaisesRegex(bg.BoundaryError, "invalid_corpus"):
+            bg.evaluate_corpus(path)
+
+    def test_corpus_changed_during_read_rejected(self):
+        # G15 parity: a fixture whose identity changes between the before
+        # and after fstat is rejected. Deterministic simulation: the second
+        # fstat returns a stat with a different size, as a mid-read swap
+        # would produce.
+        fixture = self.corpus / "fixtures" / "safe.py"
+        fixture.write_text("print('synthetic')\n")
+        real_fstat = os.fstat
+        calls = {"n": 0}
+        def fstat_twice(fd):
+            result = real_fstat(fd)
+            calls["n"] += 1
+            if calls["n"] == 2:
+                return os.stat_result((result.st_mode, result.st_ino,
+                    result.st_dev, result.st_nlink, result.st_uid,
+                    result.st_gid, result.st_size + 1, result.st_atime,
+                    result.st_mtime, result.st_ctime))
+            return result
+        with patch("os.fstat", side_effect=fstat_twice):
+            with self.assertRaisesRegex(bg.BoundaryError, "invalid_corpus"):
+                bg._read_bounded_plain(str(fixture), bg.MAX_FILE_BYTES + 1)
+        self.assertEqual(calls["n"], 2)
+
+    def test_corpus_plain_read_parity_regular_file(self):
+        # Negative case: an ordinary single-link regular file still reads
+        # byte-for-byte, including the manifest path used by the evaluator.
+        fixture = self.corpus / "fixtures" / "safe.py"
+        content = b"print('synthetic')\n"
+        fixture.write_bytes(content)
+        self.assertEqual(
+            bg._read_bounded_plain(str(fixture), bg.MAX_FILE_BYTES + 1),
+            content)
+        path = self.write_corpus(
+            [self.entry("ok", "safe.py", "negative", [], "rules")],
+            {"safe.py": "print('synthetic')\n"})
+        self.assertEqual(bg.evaluate_corpus(path)["mismatches"], [])
+
+    def test_corpus_nonregular_read_rejected(self):
+        # Malformed case: a FIFO is not a regular file, so the corpus read
+        # rejects it instead of blocking or measuring it.
+        fifo = self.corpus / "fixtures" / "pipe.py"
+        os.mkfifo(fifo)
+        with self.assertRaisesRegex(bg.BoundaryError, "invalid_corpus"):
+            bg._read_bounded_plain(str(fifo), bg.MAX_FILE_BYTES + 1)
+        # A directory is likewise not a regular file.
+        with self.assertRaisesRegex(bg.BoundaryError, "invalid_corpus"):
+            bg._read_bounded_plain(str(self.corpus / "fixtures"),
+                                   bg.MAX_FILE_BYTES + 1)
+
+    def test_corpus_read_limit_enforced_direct(self):
+        # Resource-bound case: one byte over the limit is rejected by the
+        # read itself, and exactly at the limit reads cleanly.
+        fixture = self.corpus / "fixtures" / "big.py"
+        fixture.write_bytes(b"a" * (bg.MAX_FILE_BYTES + 1))
+        with self.assertRaisesRegex(bg.BoundaryError, "invalid_corpus"):
+            bg._read_bounded_plain(str(fixture), bg.MAX_FILE_BYTES)
+        fixture.write_bytes(b"a" * bg.MAX_FILE_BYTES)
+        self.assertEqual(
+            len(bg._read_bounded_plain(str(fixture), bg.MAX_FILE_BYTES)),
+            bg.MAX_FILE_BYTES)
+
     def test_corpus_evaluation_never_echoes_fixture_content(self):
         path = self.write_corpus(
             [self.entry("m", "marker.py", "positive", ["code.dynamic_execution_candidate"], "rules")],

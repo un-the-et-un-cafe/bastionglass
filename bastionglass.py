@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.10"
+VERSION = "0.1.11"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -410,8 +410,11 @@ def _read_bounded_plain(path: str, limit: int) -> bytes:
     """Bounded no-follow read for the tool's own data files (corpus manifest/fixtures).
 
     The corpus is operator-supplied measurement data, not scanned project
-    content; reads are still capped and never follow symlinks. Any failure is
-    a fixed code, never an OS error or the path itself.
+    content; reads are still capped and never follow symlinks. The same race
+    protection as `read_source` applies: regular file only, single link only,
+    and a before/after `fstat` identity check so a file swapped or changed
+    mid-read is rejected instead of measured. Any failure is a fixed code,
+    never an OS error or the path itself.
     """
     if not isinstance(path, str) or not path or type(limit) is not int or limit <= 0:
         reject("invalid_corpus")
@@ -421,7 +424,7 @@ def _read_bounded_plain(path: str, limit: int) -> bytes:
         reject("invalid_corpus")
     try:
         before = os.fstat(fd)
-        if not stat.S_ISREG(before.st_mode) or before.st_size > limit:
+        if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1 or before.st_size > limit:
             reject("invalid_corpus")
         chunks = []
         count = 0
@@ -431,6 +434,11 @@ def _read_bounded_plain(path: str, limit: int) -> bytes:
                 break
             chunks.append(chunk)
             count += len(chunk)
+            if count > limit:
+                reject("invalid_corpus")
+        after = os.fstat(fd)
+        if (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns):
+            reject("invalid_corpus")
         if count != before.st_size:
             reject("invalid_corpus")
         return b"".join(chunks)
