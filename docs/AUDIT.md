@@ -7,7 +7,7 @@
 3. Inspect all path opens: `open_workspace`, `open_project`, `read_source`. Check descriptor lifetime, `O_NOFOLLOW`, regular-file/single-link rules, size accounting and metadata comparisons.
 4. Review each `RULES` pattern. They are candidate heuristics, not malware verdicts; confirm matches never leave memory as plaintext.
 5. Review report construction and `RedactedParser.error`. Confirm no path, source excerpt, environment value or raw exception enters reports.
-6. Review `analyze_synthetic_traffic`. Exact-key validation is intentional; there is no network collector.
+6. Review `analyze_synthetic_traffic` and `analyze_adapter_events`. Exact-key validation is intentional; there is no network collector and no live adapter connected — the adapter harness validates synthetic documents only.
 7. Run the test suite and inspect negative tests. Review the explicit false-positive and false-negative examples.
 8. Inspect publication files individually. Do not commit scan reports, real traffic, baselines or private source even if `.gitignore` would allow them.
 
@@ -43,6 +43,7 @@ All named tests are in `tests/test_bastionglass.py`.
 | No private network fields | `test_payload_and_destination_fields_rejected`, `test_unknown_enums_rejected` |
 | Benign regression fixtures (false-positive guard) | `test_shipped_benign_fixtures_scan_clean`, `test_benign_set_is_nonempty_and_scannable`, `test_benign_guard_would_catch_a_known_bad_pattern`, `test_benign_scan_report_never_echoes_fixture_content`, `test_benign_set_covers_each_named_shape` |
 | Traffic parser bounds | `test_size_event_and_number_limits`, `test_duplicate_nonfinite_nested_and_malformed_rejected`, `test_utf16_and_utf32_are_rejected_even_with_valid_json` |
+| Adapter-event harness (synthetic only, G19) | `test_valid_document_aggregates_metadata_only`, `test_empty_document_is_a_valid_empty_summary`, `test_forbidden_field_rejects_whole_event_and_counts`, `test_forbidden_field_with_null_value_still_rejected`, `test_executable_fields_are_forbidden`, `test_forbidden_field_name_match_is_case_insensitive`, `test_forbidden_threshold_disables_adapter_for_the_run`, `test_events_over_cap_are_dropped_and_counted_never_read`, `test_extra_unknown_field_rejects_document`, `test_malformed_documents_rejected`, `test_event_field_validation`, `test_retention_limits_no_state_no_writes_no_echo` |
 
 ## Review gates
 

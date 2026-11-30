@@ -12,6 +12,18 @@ plus dated runtime patch-review observations.
 
 ## 1. Purpose
 
+G19 note (v0.1.15, 30 Nov 2026): a test-only synthetic harness now exists
+(`analyze_adapter_events` in `bastionglass.py`, exercised only by
+`tests/test_bastionglass.py`). It enforces §6.2/§6.3/§7.3/§10 on synthetic
+documents — exact schema, fixed enums, pinned identity, forbidden-field
+whole-event rejection with the §7.3 threshold (3), dropped-event counting
+over the 256 cap, aggregates-only summaries, nothing retained. It connects
+no adapter, reads no live input, and is not a shipped adapter: checklist
+items 1–3 and 6–8 in §12 still gate any real adapter, and item 4's
+permission-denial, race/interruption and owner-stop tests still need a live
+adapter. The harness changes nothing about the design's status: no
+telemetry is connected.
+
 Phase 2 of [ROADMAP.md](ROADMAP.md) adds "supported telemetry and detection
 integrations": an opt-in adapter interface for provider-authorised event
 sources and maintained scanners, beginning with local or aggregate metadata,

@@ -749,6 +749,220 @@ class Traffic(unittest.TestCase):
             self.assertNotIn("private.example", str(raised.exception))
 
 
+class AdapterEvents(unittest.TestCase):
+    """Phase-2 adapter-event harness (G19): synthetic documents only.
+
+    Exercises the G7 schema in an isolated test environment — forbidden-field
+    rejection, dropped-event counting, retention limits — with no live
+    adapter connected and no telemetry. Documents are built in memory;
+    nothing is read from or written to disk by the harness itself.
+    """
+    ADAPTER = "synthetic-adapter@1.0.0"
+    SHA = "a" * 64
+
+    def event(self, **overrides):
+        value = {
+            "observed_at": "2026-11-30T02:00:00Z",
+            "adapter": self.ADAPTER,
+            "event_type": "file_observed",
+            "path": "src/app.py",
+            "content_sha256": self.SHA,
+            "finding_id": "F-1",
+            "severity": "info",
+            "count": 1,
+        }
+        value.update(overrides)
+        return value
+
+    def document(self, events):
+        return {"schema": "bastionglass.adapter-event.v1", "adapter": self.ADAPTER, "events": events}
+
+    def run_document(self, value):
+        return bg.analyze_adapter_events(json.dumps(value).encode())
+
+    def test_valid_document_aggregates_metadata_only(self):
+        events = [
+            self.event(event_type="file_observed", severity="info", finding_id="F-1", count=2),
+            self.event(event_type="finding_reported", severity="review_required", path="src/other.py", finding_id="F-2", count=3),
+            self.event(event_type="runtime_observed", severity="unknown", path="notes.md", content_sha256=None, finding_id=None, count=0),
+        ]
+        result = self.run_document(self.document(events))
+        self.assertEqual(result["schema"], "bastionglass.adapter-summary.v1")
+        self.assertEqual(result["adapter"], self.ADAPTER)
+        self.assertEqual(result["adapter_status"], "active")
+        self.assertEqual(result["events_accepted"], 3)
+        self.assertEqual(result["events_rejected_forbidden_field"], 0)
+        self.assertEqual(result["events_dropped_over_cap"], 0)
+        self.assertEqual(result["events_not_processed_after_disable"], 0)
+        self.assertEqual(result["events_by_type"], {"adapter_status": 0, "file_observed": 1, "finding_reported": 1, "runtime_observed": 1})
+        self.assertEqual(result["events_by_severity"], {"info": 1, "review_required": 1, "unknown": 1})
+        self.assertEqual(result["finding_ids"], ["F-1", "F-2"])
+        self.assertEqual(result["total_count"], 5)
+        self.assertFalse(result["live_telemetry_connected"])
+        self.assertFalse(result["retained_after_report"])
+        self.assertEqual(result["security_verdict"], "not_provided")
+        # Retention limit: no event content — no path, timestamp or hash —
+        # is retained or emitted in the summary.
+        data = json.dumps(result)
+        self.assertNotIn("src/app.py", data)
+        self.assertNotIn("src/other.py", data)
+        self.assertNotIn("2026-11-30T02:00:00Z", data)
+        self.assertNotIn(self.SHA, data)
+
+    def test_empty_document_is_a_valid_empty_summary(self):
+        result = self.run_document(self.document([]))
+        self.assertEqual(result["events_accepted"], 0)
+        self.assertEqual(result["total_count"], 0)
+        self.assertEqual(result["finding_ids"], [])
+        self.assertEqual(result["adapter_status"], "active")
+
+    def test_forbidden_field_rejects_whole_event_and_counts(self):
+        bad = self.event()
+        bad["token"] = "synthetic-private-value"
+        events = [self.event(), bad, self.event(path="src/third.py", finding_id="F-3")]
+        result = self.run_document(self.document(events))
+        self.assertEqual(result["events_accepted"], 2)
+        self.assertEqual(result["events_rejected_forbidden_field"], 1)
+        self.assertEqual(result["adapter_status"], "active")
+        self.assertEqual(result["finding_ids"], ["F-1", "F-3"])
+        self.assertNotIn("synthetic-private-value", json.dumps(result))
+
+    def test_forbidden_field_with_null_value_still_rejected(self):
+        # ADAPTERS.md §7.2: a forbidden field containing null is still
+        # forbidden — the field itself must not exist.
+        bad = self.event()
+        bad["token"] = None
+        result = self.run_document(self.document([self.event(), bad]))
+        self.assertEqual(result["events_accepted"], 1)
+        self.assertEqual(result["events_rejected_forbidden_field"], 1)
+
+    def test_executable_fields_are_forbidden(self):
+        for key in ("command", "exec", "script", "args", "env", "cwd", "shell", "url", "endpoint"):
+            with self.subTest(field=key):
+                bad = self.event()
+                bad[key] = "MARKER-EXEC-VALUE-7Q"
+                result = self.run_document(self.document([bad]))
+                self.assertEqual(result["events_accepted"], 0)
+                self.assertEqual(result["events_rejected_forbidden_field"], 1)
+                self.assertNotIn("MARKER-EXEC-VALUE-7Q", json.dumps(result))
+
+    def test_forbidden_field_name_match_is_case_insensitive(self):
+        bad = self.event()
+        bad["TOKEN"] = "synthetic-private-value"
+        result = self.run_document(self.document([bad]))
+        self.assertEqual(result["events_rejected_forbidden_field"], 1)
+        self.assertNotIn("synthetic-private-value", json.dumps(result))
+
+    def test_forbidden_threshold_disables_adapter_for_the_run(self):
+        forbidden = []
+        for index in range(4):
+            event = self.event()
+            event["secret"] = f"MARKER-SECRET-{index}"
+            forbidden.append(event)
+        events = [self.event(), self.event(path="src/second.py", finding_id="F-2")] + forbidden + [self.event(path="src/late.py", finding_id="F-9")]
+        result = self.run_document(self.document(events))
+        self.assertEqual(result["events_accepted"], 2)
+        self.assertEqual(result["events_rejected_forbidden_field"], 4)
+        self.assertEqual(result["adapter_status"], "disabled_forbidden_fields")
+        # The event after the threshold was never processed, never trusted.
+        self.assertEqual(result["events_not_processed_after_disable"], 1)
+        self.assertNotIn("F-9", json.dumps(result))
+        self.assertNotIn("MARKER-SECRET", json.dumps(result))
+
+    def test_events_over_cap_are_dropped_and_counted_never_read(self):
+        # Minimal events keep the 260-event document under the 64 KiB cap,
+        # so the cap under test is the event count, not the document size.
+        events = [self.event(path="a.py", content_sha256=None, finding_id=None, count=0) for _ in range(260)]
+        # A forbidden field past the cap must not be counted: dropped events
+        # are never read, only counted as dropped.
+        events[259]["token"] = "MARKER-PRIVATE-VALUE-7Q"
+        result = self.run_document(self.document(events))
+        self.assertEqual(result["events_accepted"], 256)
+        self.assertEqual(result["events_dropped_over_cap"], 4)
+        self.assertEqual(result["events_rejected_forbidden_field"], 0)
+        self.assertEqual(result["total_count"], 0)
+        self.assertNotIn("MARKER-PRIVATE-VALUE-7Q", json.dumps(result))
+
+    def test_extra_unknown_field_rejects_document(self):
+        bad = self.event()
+        bad["mystery"] = "synthetic"
+        with self.assertRaises(bg.BoundaryError) as raised:
+            self.run_document(self.document([bad]))
+        self.assertEqual(str(raised.exception), "invalid_adapter_document")
+        value = self.document([self.event()])
+        value["extra"] = "synthetic"
+        with self.assertRaises(bg.BoundaryError) as raised:
+            self.run_document(value)
+        self.assertEqual(str(raised.exception), "invalid_adapter_document")
+
+    def test_malformed_documents_rejected(self):
+        for raw in (
+            b'{"schema":"bastionglass.adapter-event.v1","schema":"bastionglass.adapter-event.v1"}',
+            b'{"schema":"bastionglass.adapter-event.v1","adapter":"a@1","events":[],"x":NaN}',
+            b'[' * 2000,
+            b'\xff',
+            b'null',
+            b'[]',
+        ):
+            with self.subTest(raw=raw[:40]), self.assertRaises(bg.BoundaryError) as raised:
+                bg.analyze_adapter_events(raw)
+            self.assertEqual(str(raised.exception), "invalid_adapter_document")
+        for value in (
+            self.document([self.event()]) | {"schema": "bastionglass.adapter-event.v2"},
+            self.document([self.event()]) | {"adapter": "no-version-here"},
+            self.document("not-a-list"),
+        ):
+            with self.subTest(value=str(value)[:60]), self.assertRaises(bg.BoundaryError) as raised:
+                self.run_document(value)
+            self.assertEqual(str(raised.exception), "invalid_adapter_document")
+        with self.assertRaises(bg.BoundaryError):
+            bg.analyze_adapter_events(b" " * (bg.MAX_ADAPTER_DOCUMENT_BYTES + 1))
+        text = json.dumps(self.document([self.event()]))
+        with self.assertRaises(bg.BoundaryError):
+            bg.analyze_adapter_events(text.encode("utf-16"))
+
+    def test_event_field_validation(self):
+        cases = [
+            ("bad event_type", self.event(event_type="exfiltrated")),
+            ("bad severity", self.event(severity="critical")),
+            ("impossible timestamp", self.event(observed_at="2026-13-30T02:00:00Z")),
+            ("naive timestamp", self.event(observed_at="2026-11-30 02:00:00")),
+            ("uppercase hash", self.event(content_sha256="A" * 64)),
+            ("short hash", self.event(content_sha256="a" * 63)),
+            ("non-string hash", self.event(content_sha256=123)),
+            ("finding id too long", self.event(finding_id="F" * 129)),
+            ("boolean count", self.event(count=True)),
+            ("negative count", self.event(count=-1)),
+            ("count over cap", self.event(count=1_000_001)),
+            ("fractional count", self.event(count=1.5)),
+            ("traversal path", self.event(path="../secret.py")),
+            ("absolute path", self.event(path="/etc/passwd")),
+            ("event adapter mismatch", self.event(adapter="other-adapter@2.0.0")),
+            ("missing key", {k: v for k, v in self.event().items() if k != "count"}),
+            ("non-object event", "not-an-event"),
+        ]
+        for label, event in cases:
+            with self.subTest(case=label), self.assertRaises(bg.BoundaryError) as raised:
+                self.run_document(self.document([event]))
+            self.assertEqual(str(raised.exception), "invalid_adapter_document")
+
+    def test_retention_limits_no_state_no_writes_no_echo(self):
+        with tempfile.TemporaryDirectory(prefix="bastionglass-adapter-test-") as tmp:
+            before = set(os.listdir(tmp))
+            first = self.run_document(self.document([self.event(finding_id="FIRST-FINDING")]))
+            second = self.run_document(self.document([self.event(finding_id="SECOND-FINDING")]))
+            self.assertEqual(set(os.listdir(tmp)), before)
+            # No cross-run state: the second summary carries nothing from
+            # the first document, and neither summary echoes event content.
+            self.assertNotIn("FIRST-FINDING", json.dumps(second))
+            self.assertEqual(first["finding_ids"], ["FIRST-FINDING"])
+            self.assertEqual(second["finding_ids"], ["SECOND-FINDING"])
+            # The summary carries aggregates only: no event list, no raw
+            # document, no per-event record survives the call.
+            self.assertNotIn('"events":', json.dumps(first))
+            self.assertNotIn('"raw":', json.dumps(first))
+
+
 class Corpus(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="bastionglass-corpus-test-")

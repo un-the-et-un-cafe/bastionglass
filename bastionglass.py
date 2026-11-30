@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.14"
+VERSION = "0.1.15"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -92,6 +92,39 @@ CORPUS_LIMITS = (
     "cases in this corpus version, not production efficacy. Poisoned-instruction "
     "cases are known gaps: no shipped rule detects untrusted text as instruction."
 )
+
+# Phase-2 adapter-event harness (G19, test-only). The G7 design in
+# docs/ADAPTERS.md fixes this contract: exact schema
+# "bastionglass.adapter-event.v1", metadata fields only, forbidden fields
+# reject the whole event, executable fields are schema violations, over-cap
+# events are dropped and counted, never silently lost. The harness validates
+# synthetic documents only: no adapter is wired into scan(), no CLI flag
+# ingests adapter documents, no telemetry is connected, and the function
+# returns aggregates alone — it retains nothing after the summary is emitted.
+MAX_ADAPTER_DOCUMENT_BYTES = 64 * 1024
+MAX_ADAPTER_EVENTS = 256
+ADAPTER_FORBIDDEN_FIELD_THRESHOLD = 3
+ADAPTER_EVENT_TYPES = {"file_observed", "finding_reported", "runtime_observed", "adapter_status"}
+ADAPTER_SEVERITIES = {"info", "review_required", "unknown"}
+ADAPTER_ALLOWED_EVENT_KEYS = {"observed_at", "adapter", "event_type", "path", "content_sha256", "finding_id", "severity", "count"}
+# Fixed forbidden-field set, checked case-insensitively: any key that names
+# executable content (ADAPTERS.md §6.2), message/session content, credentials,
+# file contents beyond a hash, personal data or network payloads (ADAPTERS.md
+# §7.2). A forbidden key rejects the whole event with a fixed code and is
+# counted, never echoed — even when its value is null, because the field
+# itself must not exist. Any other unknown key is not a forbidden field; it
+# is an extra field and the whole document is rejected as malformed.
+ADAPTER_FORBIDDEN_EVENT_KEYS = {
+    "command", "exec", "script", "args", "env", "cwd", "shell", "url", "endpoint",
+    "message", "prompt", "conversation", "session", "transcript", "body", "content",
+    "token", "secret", "credentials", "password", "api_key", "apikey", "private_key",
+    "cookie", "authorization", "environment",
+    "file_contents", "source", "excerpt", "diff",
+    "username", "email", "real_name", "device_id", "location",
+    "payload", "headers", "ip", "hostname", "ip_address",
+}
+ADAPTER_IDENTITY_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}@[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
+ADAPTER_TIMESTAMP_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)")
 
 
 def _snapshot_freshness(evidence_checked_on: object, today=None) -> str:
@@ -419,6 +452,127 @@ def analyze_synthetic_traffic(raw: bytes) -> dict:
         totals["unknown_transport_events"] += event["transport"] == "unknown"
         totals["unapproved_destination_events"] += event["destination_policy"] == "unapproved"
     return {"schema": "bastionglass.traffic-summary.v1", "source": "synthetic", "totals": totals, "live_traffic_observed": False, "payloads_inspected": False, "security_verdict": "not_provided"}
+
+
+def _validate_adapter_timestamp(value: object) -> None:
+    """Strict UTC ISO-8601 timestamp: shape plus a real calendar date."""
+    if not isinstance(value, str) or len(value) > 40 or not ADAPTER_TIMESTAMP_RE.fullmatch(value):
+        reject("invalid_adapter_document")
+    try:
+        datetime.strptime(value[:19], "%Y-%m-%dT%H:%M:%S")
+    except ValueError:
+        reject("invalid_adapter_document")
+
+
+def _validate_adapter_identity(value: object) -> None:
+    if not isinstance(value, str) or not ADAPTER_IDENTITY_RE.fullmatch(value):
+        reject("invalid_adapter_document")
+
+
+def analyze_adapter_events(raw: bytes) -> dict:
+    """Strict validation of a synthetic adapter-event document (G19 harness).
+
+    Implements docs/ADAPTERS.md §6.2/§6.3/§7.3/§10 for synthetic documents
+    only: exact keys, fixed enums, bounded strings, pinned adapter identity
+    (every event's identity must match the document's), workspace-relative
+    paths validated like scanned paths, and whole-event rejection of any
+    event carrying a forbidden field. The summary carries aggregates only
+    (counts, finding ids, severities) — no event content, path or timestamp
+    is retained or emitted. Events past the 256 cap are counted as dropped,
+    never read, so a forbidden field in a dropped event is not counted as a
+    rejection. Past the forbidden-field threshold (3 events) the adapter is
+    disabled for the remainder of the run and later events are counted as
+    not processed, never trusted. A malformed, oversized or over-deep
+    document raises the fixed ``invalid_adapter_document`` code: the adapter
+    is disabled for the run and the caller reports it as such. No file is
+    read or written, no network call is made, no subprocess is spawned, and
+    no adapter is connected — this is a test harness, not a live collector.
+    """
+    if not isinstance(raw, bytes) or len(raw) > MAX_ADAPTER_DOCUMENT_BYTES:
+        reject("invalid_adapter_document")
+    try:
+        value = json.loads(raw.decode("utf-8", errors="strict"), object_pairs_hook=_no_duplicates, parse_constant=lambda _: reject("invalid_adapter_document"))
+    except BoundaryError:
+        # _no_duplicates / parse_constant reject with the traffic code; an
+        # adapter duplicate or nonfinite constant is an adapter error.
+        reject("invalid_adapter_document")
+    except (ValueError, UnicodeError, RecursionError):
+        reject("invalid_adapter_document")
+    if not isinstance(value, dict) or set(value) != {"schema", "adapter", "events"} or value["schema"] != "bastionglass.adapter-event.v1":
+        reject("invalid_adapter_document")
+    _validate_adapter_identity(value["adapter"])
+    adapter = value["adapter"]
+    events = value["events"]
+    if not isinstance(events, list):
+        reject("invalid_adapter_document")
+    dropped_over_cap = max(0, len(events) - MAX_ADAPTER_EVENTS)
+    processable = events[:MAX_ADAPTER_EVENTS]
+    accepted = 0
+    rejected_forbidden = 0
+    not_processed_after_disable = 0
+    total_count = 0
+    by_type = {event_type: 0 for event_type in sorted(ADAPTER_EVENT_TYPES)}
+    by_severity = {severity: 0 for severity in sorted(ADAPTER_SEVERITIES)}
+    finding_ids = set()
+    disabled = False
+    for event in processable:
+        if disabled:
+            not_processed_after_disable += 1
+            continue
+        if not isinstance(event, dict):
+            reject("invalid_adapter_document")
+        if any(key.lower() in ADAPTER_FORBIDDEN_EVENT_KEYS for key in event):
+            rejected_forbidden += 1
+            if rejected_forbidden > ADAPTER_FORBIDDEN_FIELD_THRESHOLD:
+                disabled = True
+            continue
+        if set(event) != ADAPTER_ALLOWED_EVENT_KEYS:
+            reject("invalid_adapter_document")
+        _validate_adapter_timestamp(event["observed_at"])
+        if event["adapter"] != adapter:
+            reject("invalid_adapter_document")
+        if event["event_type"] not in ADAPTER_EVENT_TYPES or event["severity"] not in ADAPTER_SEVERITIES:
+            reject("invalid_adapter_document")
+        try:
+            relative_parts(event["path"])
+        except BoundaryError:
+            # A path outside the workspace boundary is a malformed adapter
+            # document, not a scan-path error; never echo the path.
+            reject("invalid_adapter_document")
+        content_sha256 = event["content_sha256"]
+        if content_sha256 is not None and (not isinstance(content_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", content_sha256)):
+            reject("invalid_adapter_document")
+        finding_id = event["finding_id"]
+        if finding_id is not None:
+            if not isinstance(finding_id, str) or not finding_id:
+                reject("invalid_adapter_document")
+            try:
+                if len(finding_id.encode("utf-8")) > 128:
+                    reject("invalid_adapter_document")
+            except UnicodeEncodeError:
+                reject("invalid_adapter_document")
+        count = event["count"]
+        if type(count) is not int or not 0 <= count <= 1_000_000:
+            reject("invalid_adapter_document")
+        accepted += 1
+        total_count += count
+        by_type[event["event_type"]] += 1
+        by_severity[event["severity"]] += 1
+        if finding_id is not None:
+            finding_ids.add(finding_id)
+    return {
+        "schema": "bastionglass.adapter-summary.v1", "source": "synthetic",
+        "adapter": adapter,
+        "adapter_status": "disabled_forbidden_fields" if disabled else "active",
+        "events_accepted": accepted,
+        "events_rejected_forbidden_field": rejected_forbidden,
+        "events_dropped_over_cap": dropped_over_cap,
+        "events_not_processed_after_disable": not_processed_after_disable,
+        "events_by_type": by_type, "events_by_severity": by_severity,
+        "finding_ids": sorted(finding_ids), "total_count": total_count,
+        "live_telemetry_connected": False, "retained_after_report": False,
+        "security_verdict": "not_provided",
+    }
 
 
 def _read_bounded_plain(path: str, limit: int) -> bytes:

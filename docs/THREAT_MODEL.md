@@ -29,13 +29,16 @@ The synthetic traffic API accepts bytes directly, validates a fixed JSON schema 
 
 ## Resource ceilings
 
-128 files; 256 KiB per file; 4 MiB total source bytes read, including failed/raced reads; 512 UTF-8 bytes per relative path and at most 12 components. Source reports contain at most one entry per rule per observed file. Traffic fixtures: 64 KiB, at most 256 events, maximum 2^30 bytes as a numeric measurement per event. These are **input limits**, not CPU/RAM quotas enforced by an external sandbox.
+128 files; 256 KiB per file; 4 MiB total source bytes read, including failed/raced reads; 512 UTF-8 bytes per relative path and at most 12 components. Source reports contain at most one entry per rule per observed file. Traffic fixtures: 64 KiB, at most 256 events, maximum 2^30 bytes as a numeric measurement per event. Adapter documents (synthetic harness only, G19): 64 KiB, at most 256 events; forbidden-field rejections disable the adapter past 3 events in one document; dropped events are counted, never silently lost. These are **input limits**, not CPU/RAM quotas enforced by an external sandbox.
 
 ## Planned adapter boundary (design only, G7)
 
 No adapter is connected in v0.1.5. The design in [ADAPTERS.md](ADAPTERS.md)
 adds one *planned* boundary for a future phase, recorded here so the threat
-model stays ahead of the code:
+model stays ahead of the code. v0.1.15 (G19) adds a test-only synthetic
+harness (`analyze_adapter_events`) that validates adapter-event documents
+without connecting any adapter or telemetry; the row below now describes
+both the design and the behaviour the harness enforces on synthetic input.
 
 | Boundary | Planned behavior | Limit |
 |---|---|---|
