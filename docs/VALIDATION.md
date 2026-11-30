@@ -2,6 +2,15 @@
 
 Candidate date: 2026-10-30. This file records reproducible local checks, not certification.
 
+## Ninth heuristic rule — encoded payload to shell (G16) — 2026-11-30
+
+- `python3 -m unittest discover -s tests -v`: **127 tests passed** on Python 3.12.3, including five new encoded-payload rule tests (detection across five patterns, five negatives, scan-level `.sh` case, malformed rejection, size cap) and version-consistency updates to 0.1.12.
+- `python3 bastionglass.py --evaluate-corpus corpus/v1`: exit 0; 20/20 labeled expectations match; per-rule and overall precision/recall 1.0, with the G9, G13 and G16 rules' per-rule rates undefined (null) there as expected — v1 predates all three rules. `python3 bastionglass.py --evaluate-corpus corpus/v2`: exit 0; 27/27 labeled expectations match; overall precision/recall 1.0, with only the G13 and G16 rules' per-rule rates undefined (null) there. `python3 bastionglass.py --evaluate-corpus corpus/v3`: exit 0; 37/37 labeled expectations match; overall precision/recall 1.0, with only the G16 rule's per-rule rates undefined (null) there until corpus v4 (G17). The scores are claims about these synthetic corpora only, not about production efficacy.
+- Runtime observed on this VM: Python 3.12.3, Expat 2.6.1, SQLite 3.45.1, OpenSSL 3.0.13 — unchanged from G11; no snapshot change.
+- Research check 30 Nov 2026: OpenSSL 3.5.10 still scheduled 1 Dec 2026 (1300–1700 UTC, G12 trigger unchanged); Bitdefender Labs GitHub campaign turning agent instruction files into a malware launcher (November 2026 reporting); OX Security "Plug and Pray", 23 Nov 2026 — prompt injection/tool poisoning in 22% of flagged MCP servers, exfiltration instructions in 44% of flagged Agent Skills (542,207 components analysed); no new upstream Python 3.12 release since 3.12.16 (25 Oct 2026).
+- `python3 -m py_compile bastionglass.py tests/test_bastionglass.py tests/test_adapter_design.py tests/test_g8_proposal.py tests/test_g11_compat_matrix.py` and `git diff --check`: passed.
+- Pending independent review; this increment requires a fresh check before publication, as with earlier increments.
+
 ## Labeled evaluation corpus v3 (G14) — 2026-11-30
 
 - `python3 -m unittest discover -s tests -v`: **117 tests passed** on Python 3.12.3, including three new corpus-v3 tests (shipped v3 evaluates clean with the env-exfiltration rule at TP 5, v3 schema accepted, v3 schema/version mismatches rejected) and version-consistency updates to 0.1.10.

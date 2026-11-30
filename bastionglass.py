@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.11"
+VERSION = "0.1.12"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -54,6 +54,21 @@ RULES = (
         r"(?:\b(?:env|printenv)\b[^\r\n|]*\|\s*(?:sudo\s+)?(?:curl|wget|nc|ncat|socat)\b"
         r"|\bcat\s+[^\r\n|]*?(?:\.env\b|id_rsa|id_ed25519|credentials|secrets|/etc/passwd|/etc/shadow|\.pem\b)[^\r\n|]*\|\s*(?:sudo\s+)?(?:curl|wget|nc|ncat|socat)\b"
         r"|\b(?:curl|wget)\b[^\r\n|]*?(?:-d|--data(?:-binary)?|--upload-file|-T|--post-file)\s+@(?:[^\s'\"]*?(?:\.env\b|id_rsa|id_ed25519|credentials|secrets|/etc/passwd|/etc/shadow|\.pem\b)))"
+    )),
+    # Encoded payload to shell: a base64 decode whose output is piped
+    # straight into a shell interpreter. This is the encoded sibling of the
+    # G9 pipe-to-shell shape — "curl ... | base64 -d | sh" hides the
+    # execution step from the G9 pattern, which requires the pipe target
+    # after curl/wget to be a shell directly. A candidate only: legitimate
+    # tooling decodes payloads too, and the rule says nothing about the
+    # decoded content or the source's trustworthiness. Deliberately narrow:
+    # the decode must be base64 -d/--decode (incl. "openssl base64 -d")
+    # and the pipe target a shell, so "echo ... | base64" (encode only),
+    # "base64 -d file" (decode to stdout) and "base64 -d | grep" do not
+    # fire. Combined flags such as "-di" are not matched — a documented
+    # narrowness, not a claim of full coverage. G16, 30 Nov 2026.
+    ("code.encoded_payload_to_shell_candidate", re.compile(
+        r"(?:\|\s*)?\bbase64\s+(?:-d|--decode)\b[^\r\n|]*\|\s*(?:sudo\s+)?(?:/(?:usr/)?bin/)?(?:sh|bash|zsh|dash)\b"
     )),
 )
 COVERAGE = {
