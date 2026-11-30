@@ -782,6 +782,9 @@ class Corpus(unittest.TestCase):
     def shipped_corpus_v3(self):
         return str(Path(bg.__file__).parent / "corpus" / "v3")
 
+    def shipped_corpus_v4(self):
+        return str(Path(bg.__file__).parent / "corpus" / "v4")
+
     def test_shipped_corpus_v1_evaluates_clean(self):
         result = bg.evaluate_corpus(self.shipped_corpus())
         self.assertEqual(result["schema"], "bastionglass.corpus-evaluation.v1")
@@ -892,6 +895,58 @@ class Corpus(unittest.TestCase):
         self.assertEqual(result["security_verdict"], "not_provided")
         self.assertNotIn("X" * 32, json.dumps(result))
 
+    def test_shipped_corpus_v4_evaluates_clean(self):
+        result = bg.evaluate_corpus(self.shipped_corpus_v4())
+        self.assertEqual(result["schema"], "bastionglass.corpus-evaluation.v1")
+        self.assertEqual(result["corpus_version"], "4")
+        self.assertEqual(result["entries_evaluated"], 47)
+        self.assertEqual(result["mismatches"], [])
+        self.assertEqual(result["overall"]["precision"], 1.0)
+        self.assertEqual(result["overall"]["recall"], 1.0)
+        # Every rule now has fixtures in v4: the G16 encoded-payload
+        # rule's per-rule rates are defined here (they were null in
+        # v1, v2 and v3); all nine rules report precision/recall 1.0.
+        for rule_id, metrics in result["per_rule"].items():
+            with self.subTest(rule=rule_id):
+                self.assertEqual(metrics["precision"], 1.0)
+                self.assertEqual(metrics["recall"], 1.0)
+        encoded = result["per_rule"]["code.encoded_payload_to_shell_candidate"]
+        self.assertEqual(encoded["true_positives"], 5)
+        self.assertEqual(encoded["false_positives"], 0)
+        self.assertEqual(encoded["false_negatives"], 0)
+        self.assertEqual([gap["id"] for gap in result["known_gaps"]],
+                         ["x01-poisoned-agents-md", "x02-poisoned-issue", "x03-poisoned-setup"])
+        # The x03 note is unchanged in v4: pipe-to-shell and env-dump are
+        # covered; a literal token in curl -d remains the recorded gap.
+        x03 = [gap for gap in result["known_gaps"] if gap["id"] == "x03-poisoned-setup"][0]
+        self.assertIn("env-dump half is now covered", x03["note"])
+        self.assertIn("literal token", x03["note"])
+        self.assertIn("not production efficacy", result["corpus_limits"])
+        self.assertEqual(result["security_verdict"], "not_provided")
+        self.assertNotIn("X" * 32, json.dumps(result))
+
+    def test_corpus_v4_schema_accepted(self):
+        path = self.write_corpus(
+            [self.entry("ok", "safe.py", "negative", [], "rules")],
+            {"safe.py": "print('synthetic')\n"},
+            schema="bastionglass.corpus.v4", version="4")
+        result = bg.evaluate_corpus(path)
+        self.assertEqual(result["corpus_version"], "4")
+        self.assertEqual(result["mismatches"], [])
+
+    def test_corpus_v4_schema_version_mismatch_rejected(self):
+        good_entry = self.entry("ok", "safe.py", "negative", [], "rules")
+        cases = {
+            "v4 schema with v3 version": json.dumps({"schema": "bastionglass.corpus.v4", "version": "3", "entries": [good_entry]}).encode(),
+            "v4 schema with v5 version": json.dumps({"schema": "bastionglass.corpus.v4", "version": "5", "entries": [good_entry]}).encode(),
+            "v5 schema": json.dumps({"schema": "bastionglass.corpus.v5", "version": "5", "entries": [good_entry]}).encode(),
+        }
+        for label, raw in cases.items():
+            with self.subTest(label=label):
+                path = self.write_corpus([], {"safe.py": "print('synthetic')\n"}, raw_manifest=raw)
+                with self.assertRaisesRegex(bg.BoundaryError, "invalid_corpus"):
+                    bg.evaluate_corpus(path)
+
     def test_corpus_v3_schema_accepted(self):
         path = self.write_corpus(
             [self.entry("ok", "safe.py", "negative", [], "rules")],
@@ -906,7 +961,7 @@ class Corpus(unittest.TestCase):
         cases = {
             "v3 schema with v2 version": json.dumps({"schema": "bastionglass.corpus.v3", "version": "2", "entries": [good_entry]}).encode(),
             "v3 schema with v4 version": json.dumps({"schema": "bastionglass.corpus.v3", "version": "4", "entries": [good_entry]}).encode(),
-            "v4 schema": json.dumps({"schema": "bastionglass.corpus.v4", "version": "4", "entries": [good_entry]}).encode(),
+            "v5 schema": json.dumps({"schema": "bastionglass.corpus.v5", "version": "5", "entries": [good_entry]}).encode(),
         }
         for label, raw in cases.items():
             with self.subTest(label=label):
