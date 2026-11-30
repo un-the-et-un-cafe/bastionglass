@@ -41,6 +41,7 @@ All named tests are in `tests/test_bastionglass.py`.
 | No network/subprocess imports | `test_no_subprocess_or_network_imports` (structural check only, not a sandbox) |
 | Synthetic-only traffic | `test_live_input_rejected`, `test_aggregate_only` |
 | No private network fields | `test_payload_and_destination_fields_rejected`, `test_unknown_enums_rejected` |
+| Benign regression fixtures (false-positive guard) | `test_shipped_benign_fixtures_scan_clean`, `test_benign_set_is_nonempty_and_scannable`, `test_benign_guard_would_catch_a_known_bad_pattern`, `test_benign_scan_report_never_echoes_fixture_content`, `test_benign_set_covers_each_named_shape` |
 | Traffic parser bounds | `test_size_event_and_number_limits`, `test_duplicate_nonfinite_nested_and_malformed_rejected`, `test_utf16_and_utf32_are_rejected_even_with_valid_json` |
 
 ## Review gates

@@ -2,6 +2,16 @@
 
 Candidate date: 2026-10-30. This file records reproducible local checks, not certification.
 
+## Benign regression fixture expansion (G18) — 2026-11-30
+
+- `python3 -m unittest discover -s tests -v`: **135 tests passed** on Python 3.12.3, including five new benign regression fixture tests (shipped set scans clean through `scan()`, set is non-empty and scannable, negative control proves the guard is sensitive, scan report never echoes fixture content, each named benign shape is present) and version-consistency updates to 0.1.14.
+- `python3 bastionglass.py --evaluate-corpus corpus/v1`: exit 0; 20/20 labeled expectations match; per-rule and overall precision/recall 1.0, with the G9, G13 and G16 rules' per-rule rates undefined (null) there as expected — v1 predates all three rules. `python3 bastionglass.py --evaluate-corpus corpus/v2`: exit 0; 27/27 labeled expectations match; overall precision/recall 1.0, with only the G13 and G16 rules' per-rule rates undefined (null) there. `python3 bastionglass.py --evaluate-corpus corpus/v3`: exit 0; 37/37 labeled expectations match; overall precision/recall 1.0, with only the G16 rule's per-rule rates undefined (null) there. `python3 bastionglass.py --evaluate-corpus corpus/v4`: exit 0; 47/47 labeled expectations match; per-rule and overall precision/recall 1.0, with the encoded-payload rule now defined (TP 5, FP 0, FN 0) — all nine rules now have defined per-rule rates. The scores are claims about these synthetic corpora only, not about production efficacy.
+- Benign set: `fixtures/benign/` (nine scripts) scans clean through the real `scan()` path — complete, zero candidate findings, every file observed with empty findings; the negative control (`curl … | sh` in the same scan path) still fires `code.remote_pipe_to_shell_candidate`.
+- Runtime observed on this VM: Python 3.12.3, Expat 2.6.1, SQLite 3.45.1, OpenSSL 3.0.13 — unchanged from G11; no snapshot change.
+- Research check 30 Nov 2026: OpenSSL 3.5.10 still scheduled 1 Dec 2026 (1300–1700 UTC, G12 trigger unchanged); Jiffy Labs "The Devil Wears Markdown", 11 Nov 2026 (YARA 49/60 and Cisco Skill Scanner 33/60 false positives on held-out benign skills at 0.91 recall; runtime evidence cut it to 5); Spellwarden SW-SKL-004, 24 Nov 2026 (a build script decoding a certificate/config value with base64 is not a payload); HOL plugin scan limits, 29 Oct 2026 (benign control kept in the evasion corpus, not flagged); no new upstream Python 3.12 release since 3.12.16 (25 Oct 2026).
+- `python3 -m py_compile bastionglass.py tests/test_bastionglass.py tests/test_adapter_design.py tests/test_g8_proposal.py tests/test_g11_compat_matrix.py` and `git diff --check`: passed.
+- Pending independent review; this increment requires a fresh check before publication, as with earlier increments.
+
 ## Labeled evaluation corpus v4 (G17) — 2026-11-30
 
 - `python3 -m unittest discover -s tests -v`: **130 tests passed** on Python 3.12.3, including three new corpus-v4 tests (shipped v4 evaluates clean with the encoded-payload rule at TP 5, v4 schema accepted, v4 schema/version mismatches rejected), the G11 runtime corpus check extended to v4, and version-consistency updates to 0.1.13.
