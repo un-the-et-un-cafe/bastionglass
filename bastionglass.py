@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.16"
+VERSION = "0.1.17"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -328,6 +328,42 @@ def openssl_advisory_observation(version_text: object) -> dict:
     }
 
 
+def expat_advisory_observation(version_info: object) -> dict:
+    """Bounded upstream 2.x library version review against the 2.11.0 security fixes.
+
+    libexpat 2.11.0 (released 23 Nov 2026, maintainer announcement on
+    oss-sec) fixes three issues affecting through 2.10.0: CVE-2026-124317
+    (overread in the unknown encoding decoder; needs use of
+    `XML_SetUnknownEncodingHandler` to be affected), CVE-2026-128241
+    (xmlwf symlink attack in `-d <directory>` mode — a CLI-tool issue,
+    recorded separately below and not assessed by the library version),
+    and CVE-2026-134703 (malformed UTF-16 content ending in isolated high
+    surrogates passed to character-data and default handlers). This observes
+    only the library version linked into Python's `xml.parsers.expat` — it
+    never parses XML. This is a version review, not an exposure/backport
+    verdict.
+    """
+    version = None
+    if type(version_info) is tuple and len(version_info) == 3 and all(type(part) is int and 0 <= part <= 999 for part in version_info):
+        version = version_info
+    status = "unknown_unparseable_version"
+    if version is not None:
+        status = "unknown_series_not_covered"
+        if version[0] == 2:
+            status = "patch_status_review_required" if version < (2, 11, 0) else "no_older_version_flag_for_this_rule"
+    return {
+        "component": "expat", "observation_source": "python_expat_linked_library",
+        "observed_version": ".".join(map(str, version)) if version else "unknown",
+        "advisory_id": "CVE-2026-124317, CVE-2026-128241, CVE-2026-134703", "status": status,
+        "source": "https://seclists.org/oss-sec/2026/q4/840",
+        "evidence_checked_on": "2026-12-02", "snapshot_freshness": _snapshot_freshness("2026-12-02"), "covered_series": "2",
+        "upstream_fixed_version": "2.11.0", "upstream_fixed_version_status": "released 2026-11-23",
+        "cli_tool_note": "CVE-2026-128241 affects the xmlwf CLI tool -d <directory> mode, not the linked library; this library observation does not assess xmlwf",
+        "vendor_backports": "unknown",
+        "application_exposure": "unknown", "not_a_comprehensive_vulnerability_assessment": True,
+    }
+
+
 def sqlite_advisory_observation(version_info: object) -> dict:
     """Bounded upstream 3.x library version review against the October 2026 CVE batch.
 
@@ -368,17 +404,14 @@ def runtime_observation() -> dict:
     python = tuple(sys.version_info[:3])
     expat_version = tuple(expat.version_info)
     advisories = []
-    for component, observed, known_series, fixed, url in (
-        ("python", python, (3, 12), (3, 12, 16), "https://www.python.org/downloads/release/python-31216/"),
-        ("expat", expat_version, (2,), (2, 10, 0), "https://seclists.org/oss-sec/2026/q4/469"),
-    ):
-        if observed[:len(known_series)] != known_series:
-            status = "unknown_series_not_covered"
-        elif observed < fixed:
-            status = "patch_status_review_required"
-        else:
-            status = "no_older_version_flag_for_this_rule"
-        advisories.append({"component": component, "status": status, "source": url, "evidence_checked_on": "2026-11-27", "snapshot_freshness": _snapshot_freshness("2026-11-27"), "vendor_backports": "unknown", "not_a_comprehensive_vulnerability_assessment": True})
+    if python[:2] != (3, 12):
+        python_status = "unknown_series_not_covered"
+    elif python < (3, 12, 16):
+        python_status = "patch_status_review_required"
+    else:
+        python_status = "no_older_version_flag_for_this_rule"
+    advisories.append({"component": "python", "status": python_status, "source": "https://www.python.org/downloads/release/python-31216/", "evidence_checked_on": "2026-11-27", "snapshot_freshness": _snapshot_freshness("2026-11-27"), "vendor_backports": "unknown", "not_a_comprehensive_vulnerability_assessment": True})
+    advisories.append(expat_advisory_observation(expat_version))
     openssl = openssl_advisory_observation(getattr(ssl, "OPENSSL_VERSION", None))
     advisories.append(openssl)
     sqlite = sqlite_advisory_observation(sqlite3.sqlite_version_info)

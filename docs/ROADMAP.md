@@ -1,6 +1,6 @@
 # Capability roadmap and evidence gates
 
-Status: proposed development direction, 2026-10-30. This document changes no runtime permissions or behavior. The current executable is v0.1.16 (G12 Advisory refresh on OpenSSL 3.5.10 release, 1 Dec 2026). There is no promised delivery date, funded deployment, certification or guaranteed detection rate.
+Status: proposed development direction, 2026-10-30. This document changes no runtime permissions or behavior. The current executable is v0.1.17 (G20 Advisory refresh on Expat 2.11.0 release, 2 Dec 2026). There is no promised delivery date, funded deployment, certification or guaranteed detection rate.
 
 ## Implemented versus intended
 
