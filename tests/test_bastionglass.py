@@ -475,7 +475,7 @@ class Suite(unittest.TestCase):
     def test_runtime_observation_labels_backports_and_coverage_unknown(self):
         observation = bg.runtime_observation()
         self.assertRegex(observation["python"], r"^\d+\.\d+\.\d+$")
-        expected_evidence = {"python": "2026-11-27", "expat": "2026-11-27", "openssl": "2026-11-27", "sqlite": "2026-11-28"}
+        expected_evidence = {"python": "2026-11-27", "expat": "2026-11-27", "openssl": "2026-12-01", "sqlite": "2026-11-28"}
         for advisory in observation["advisories"]:
             self.assertEqual(advisory["vendor_backports"], "unknown")
             self.assertTrue(advisory["not_a_comprehensive_vulnerability_assessment"])
@@ -495,6 +495,8 @@ class Suite(unittest.TestCase):
         for advisory in observation["advisories"]:
             if advisory["component"] == "sqlite":
                 self.assertEqual(advisory["evidence_checked_on"], "2026-11-28")
+            elif advisory["component"] == "openssl":
+                self.assertEqual(advisory["evidence_checked_on"], "2026-12-01")
             else:
                 self.assertEqual(advisory["evidence_checked_on"], "2026-11-27")
         self.assertEqual(bg._snapshot_freshness("2026-11-27", today=date(2026, 11, 27)), "advisory_snapshot_current")
@@ -503,6 +505,9 @@ class Suite(unittest.TestCase):
         self.assertEqual(bg._snapshot_freshness("2026-11-28", today=date(2026, 11, 28)), "advisory_snapshot_current")
         self.assertEqual(bg._snapshot_freshness("2026-11-28", today=date(2027, 1, 12)), "advisory_snapshot_current")
         self.assertEqual(bg._snapshot_freshness("2026-11-28", today=date(2027, 1, 13)), "advisory_snapshot_stale")
+        self.assertEqual(bg._snapshot_freshness("2026-12-01", today=date(2026, 12, 1)), "advisory_snapshot_current")
+        self.assertEqual(bg._snapshot_freshness("2026-12-01", today=date(2027, 1, 15)), "advisory_snapshot_current")
+        self.assertEqual(bg._snapshot_freshness("2026-12-01", today=date(2027, 1, 16)), "advisory_snapshot_stale")
 
     def test_g4_expat_2100_boundary(self):
         for version, expected in (((2, 10, 0), "no_older_version_flag_for_this_rule"),
@@ -514,17 +519,36 @@ class Suite(unittest.TestCase):
             self.assertEqual(advisory["status"], expected)
             self.assertEqual(advisory["source"], "https://seclists.org/oss-sec/2026/q4/469")
 
-    def test_g4_openssl_november_advisory_set(self):
+    def test_g12_openssl_release_day_advisory_set(self):
         result = bg.openssl_advisory_observation("OpenSSL 3.5.10")
         self.assertEqual(result["status"], "no_older_version_flag_for_this_rule")
-        self.assertEqual(result["source"], "https://openssl-library.org/news/secadv/20261124.txt")
-        self.assertEqual(result["evidence_checked_on"], "2026-11-27")
-        for cve in ("CVE-2026-84786", "CVE-2026-107494", "CVE-2026-121482", "CVE-2026-84785"):
+        self.assertEqual(result["source"], "https://openssl-library.org/news/secadv/20261201.txt")
+        self.assertEqual(result["evidence_checked_on"], "2026-12-01")
+        self.assertEqual(result["upstream_fixed_version_status"], "released 2026-12-01")
+        # Thirteen Low issues for the 3.5 series, across the four advisories:
+        # 10 Nov (5), 17 Nov (3), 24 Nov (4), 1 Dec (1 AES-SIV).
+        for cve in ("CVE-2026-88822", "CVE-2026-88823", "CVE-2026-95691",
+                    "CVE-2026-95692", "CVE-2026-107496", "CVE-2026-35190",
+                    "CVE-2026-107493", "CVE-2026-124709", "CVE-2026-84786",
+                    "CVE-2026-107494", "CVE-2026-121482", "CVE-2026-84785",
+                    "CVE-2026-120666"):
             self.assertIn(cve, result["advisory_id"])
+        # The three Moderate issues in the 1 Dec advisory are 4.x-only and
+        # do not affect 3.5; they must not be recorded as 3.5 exposure.
+        for cve in ("CVE-2026-120665", "CVE-2026-120667", "CVE-2026-123780"):
+            self.assertNotIn(cve, result["advisory_id"])
         self.assertNotIn("CVE-2026-35189", result["advisory_id"])
         malformed = bg.openssl_advisory_observation("OpenSSL 3.5.10-dev")
         self.assertEqual(malformed["status"], "unknown_unparseable_version")
         self.assertEqual(malformed["observed_version"], "unknown")
+
+    def test_g12_openssl_evidence_date_and_freshness_window(self):
+        from datetime import date
+        result = bg.openssl_advisory_observation("OpenSSL 3.5.9")
+        self.assertEqual(result["evidence_checked_on"], "2026-12-01")
+        self.assertEqual(result["snapshot_freshness"], "advisory_snapshot_current")
+        self.assertEqual(bg._snapshot_freshness("2026-12-01", today=date(2027, 1, 15)), "advisory_snapshot_current")
+        self.assertEqual(bg._snapshot_freshness("2026-12-01", today=date(2027, 1, 16)), "advisory_snapshot_stale")
 
     def test_runtime_advisories_carry_snapshot_freshness(self):
         observation = bg.runtime_observation()
@@ -557,7 +581,7 @@ class Suite(unittest.TestCase):
             self.assertEqual(result["vendor_backports"], "unknown")
             self.assertEqual(result["application_exposure"], "unknown")
             self.assertEqual(result["upstream_fixed_version"], "3.5.10")
-            self.assertEqual(result["upstream_fixed_version_status"], "release scheduled 2026-12-01")
+            self.assertEqual(result["upstream_fixed_version_status"], "released 2026-12-01")
             self.assertNotIn("safe", json.dumps(result))
 
     def test_openssl_other_series_remain_unknown(self):

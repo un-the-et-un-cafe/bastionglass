@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.15"
+VERSION = "0.1.16"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -293,11 +293,16 @@ def inspect_source(raw: bytes) -> dict:
 
 
 def openssl_advisory_observation(version_text: object) -> dict:
-    """Bounded upstream 3.5 version review against the November 2026 advisories.
+    """Bounded upstream 3.5 version review against the November–December 2026 advisories.
 
-    The November advisories (10, 17 and 24 Nov 2026) all name OpenSSL 3.5.10
-    as the 3.5-series fix; that release is scheduled for 1 Dec 2026, not yet
-    released as of the evidence date. This is a version review, not an
+    Thirteen Low-severity issues across four advisories (10, 17 and 24 Nov
+    plus 1 Dec 2026) all name OpenSSL 3.5.10 as the 3.5-series fix, and that
+    release shipped 1 Dec 2026. The 1 Dec advisory adds one Low issue for
+    3.5 (AES-SIV, CVE-2026-120666); its three Moderate issues (CVE-2026-120665,
+    CVE-2026-120667, CVE-2026-123780) are 4.x-only and do not affect 3.5, so
+    the highest severity fixed for 3.5 remains Low. The 3.0 fix for the
+    AES-SIV issue is 3.0.24 (premium support customers); the rule still
+    covers only the 3.5 series. This is a version review, not an
     exposure/backport verdict.
     """
     match = None
@@ -315,10 +320,10 @@ def openssl_advisory_observation(version_text: object) -> dict:
     return {
         "component": "openssl", "observation_source": "python_ssl_linked_library",
         "observed_version": ".".join(map(str, version)) if version else "unknown",
-        "advisory_id": "CVE-2026-84786, CVE-2026-107494, CVE-2026-121482, CVE-2026-84785", "status": status,
-        "source": "https://openssl-library.org/news/secadv/20261124.txt",
-        "evidence_checked_on": "2026-11-27", "snapshot_freshness": _snapshot_freshness("2026-11-27"), "covered_series": "3.5",
-        "upstream_fixed_version": "3.5.10", "upstream_fixed_version_status": "release scheduled 2026-12-01", "vendor_backports": "unknown",
+        "advisory_id": "CVE-2026-88822, CVE-2026-88823, CVE-2026-95691, CVE-2026-95692, CVE-2026-107496, CVE-2026-35190, CVE-2026-107493, CVE-2026-124709, CVE-2026-84786, CVE-2026-107494, CVE-2026-121482, CVE-2026-84785, CVE-2026-120666", "status": status,
+        "source": "https://openssl-library.org/news/secadv/20261201.txt",
+        "evidence_checked_on": "2026-12-01", "snapshot_freshness": _snapshot_freshness("2026-12-01"), "covered_series": "3.5",
+        "upstream_fixed_version": "3.5.10", "upstream_fixed_version_status": "released 2026-12-01", "vendor_backports": "unknown",
         "application_exposure": "unknown", "not_a_comprehensive_vulnerability_assessment": True,
     }
 
