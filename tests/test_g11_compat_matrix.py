@@ -63,21 +63,19 @@ class G11CompatMatrixTests(unittest.TestCase):
 
     def test_shipped_corpora_evaluate_clean_on_this_runtime(self):
         # Corpus v1 predates the G25 rule entirely and corpus v7 (G26)
-        # re-measures n11 with a revised label, so both still evaluate
-        # clean. Corpora v2–v4 and v6 carry exactly the n11 mismatch: n11
+        # re-measures n11 with a revised label, so v1 still evaluates
+        # clean. Corpora v2–v4 carry exactly the n11 mismatch: n11
         # documents download-then-run as a negative for the G9
         # direct-pipe rule, and the G25 rule closes that scope limit, so
         # the frozen manifests are untouched.
         for corpus, version, entries, tp, fp, precision in (
                 ("v1", "1", 20, 9, 0, 1.0), ("v2", "2", 27, 11, 1, 11 / 12),
-                ("v3", "3", 37, 16, 1, 16 / 17), ("v4", "4", 47, 21, 1, 21 / 22),
-                ("v6", "6", 67, 34, 1, 34 / 35),
-                ("v7", "7", 77, 40, 0, 1.0)):
+                ("v3", "3", 37, 16, 1, 16 / 17), ("v4", "4", 47, 21, 1, 21 / 22)):
             with self.subTest(corpus=corpus):
                 result = bg.evaluate_corpus(str(REPO / "corpus" / corpus))
                 self.assertEqual(result["corpus_version"], version)
                 self.assertEqual(result["entries_evaluated"], entries)
-                if corpus in ("v1", "v7"):
+                if corpus == "v1":
                     self.assertEqual(result["mismatches"], [])
                 else:
                     self.assertEqual(len(result["mismatches"]), 1)
@@ -88,6 +86,43 @@ class G11CompatMatrixTests(unittest.TestCase):
                 self.assertEqual(result["overall"]["false_positives"], fp)
                 self.assertEqual(result["overall"]["precision"], precision)
                 self.assertEqual(result["overall"]["recall"], 1.0)
+        # Corpus v6's labels predate G25 and G27: n11 documents the G9
+        # scope limit that G25 closes, and n29 documents the G23 scope
+        # limit (a token under an X-Api-Key header) that G27 closes, so
+        # v6 carries exactly those two expected mismatches against the
+        # current rule set; the frozen manifest is untouched and corpus
+        # v8 (G28) re-measures n29 with revised fixtures.
+        with self.subTest(corpus="v6"):
+            result = bg.evaluate_corpus(str(REPO / "corpus" / "v6"))
+            self.assertEqual(result["corpus_version"], "6")
+            self.assertEqual(result["entries_evaluated"], 67)
+            self.assertEqual(len(result["mismatches"]), 2)
+            self.assertEqual(result["mismatches"][0]["id"], "n11-download-then-run")
+            self.assertEqual(result["mismatches"][0]["actual"],
+                             ["code.split_download_and_execute_candidate"])
+            self.assertEqual(result["mismatches"][1]["id"], "n29-curl-header-x-api-key")
+            self.assertEqual(result["mismatches"][1]["actual"],
+                             ["code.credential_in_other_header_candidate"])
+            self.assertEqual(result["overall"]["true_positives"], 34)
+            self.assertEqual(result["overall"]["false_positives"], 2)
+            self.assertEqual(result["overall"]["precision"], 34 / 36)
+            self.assertEqual(result["overall"]["recall"], 1.0)
+        # Corpus v7's labels predate G27: n29 documents the G23 scope
+        # limit that G27 closes, so v7 carries exactly that one expected
+        # mismatch against the current rule set; the frozen manifest is
+        # untouched and corpus v8 (G28) re-measures n29 the same way.
+        with self.subTest(corpus="v7"):
+            result = bg.evaluate_corpus(str(REPO / "corpus" / "v7"))
+            self.assertEqual(result["corpus_version"], "7")
+            self.assertEqual(result["entries_evaluated"], 77)
+            self.assertEqual(len(result["mismatches"]), 1)
+            self.assertEqual(result["mismatches"][0]["id"], "n29-curl-header-x-api-key")
+            self.assertEqual(result["mismatches"][0]["actual"],
+                             ["code.credential_in_other_header_candidate"])
+            self.assertEqual(result["overall"]["true_positives"], 40)
+            self.assertEqual(result["overall"]["false_positives"], 1)
+            self.assertEqual(result["overall"]["precision"], 40 / 41)
+            self.assertEqual(result["overall"]["recall"], 1.0)
         # Corpus v5's labels predate G23 and G25: n25 documents the G21
         # scope limit (a literal token in an Authorization header) that
         # G23 now closes, and n11 documents the G9 scope limit that G25
@@ -149,8 +184,8 @@ class G11CompatMatrixTests(unittest.TestCase):
 
     def test_version_matches_milestone_tag(self):
         # Jakob's standing tag rule: the in-code VERSION follows the tag.
-        self.assertEqual(bg.VERSION, "0.1.23")
-        self.assertIn("v0.1.23", ROADMAP.read_text(encoding="utf-8"))
+        self.assertEqual(bg.VERSION, "0.1.24")
+        self.assertIn("v0.1.24", ROADMAP.read_text(encoding="utf-8"))
         self.assertIn("v0.1.19", CHANGELOG.read_text(encoding="utf-8"))
         tracker = MILESTONES.read_text(encoding="utf-8")
         g11 = [line for line in tracker.splitlines() if "G11 —" in line]

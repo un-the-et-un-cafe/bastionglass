@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.23"
+VERSION = "0.1.24"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -176,7 +176,7 @@ RULES = (
     # trustworthiness. Deliberately narrow: variable references ($TOKEN,
     # ${TOKEN}) and too-short lookalikes ("sk-abc") do not fire; only
     # Authorization and Cookie headers are covered (other header names,
-    # e.g. X-Api-Key, are not); only http(s) URLs are covered. A literal
+    # e.g. X-Api-Key, are covered by the G27 rule); only http(s) URLs are covered. A literal
     # PEM marker in a header also fires secret.private_key_marker; both
     # findings are candidates and both are reported. G23, 2 Dec 2026.
     ("code.credential_in_header_or_url_candidate", re.compile(
@@ -209,6 +209,27 @@ RULES = (
     # regex form was quadratic in the number of download lines. G25,
     # 2 Dec 2026.
     ("code.split_download_and_execute_candidate", _SplitDownloadAndExecute()),
+    # Literal credential/token under another header name: a curl/wget
+    # header (-H/--header, quoted or unquoted) whose name is not
+    # Authorization or Cookie and whose value contains a known
+    # secret-token shape (the same shapes as G21/G23, shared as
+    # _SECRET_TOKEN_SHAPE). This closes the scope limit G23 deliberately
+    # left open: the threat-model "Source → findings" row recorded
+    # tokens under other header names as missed until now. A candidate
+    # only: the rule flags the exfiltration shape, not a proven leak,
+    # and says nothing about the destination's trustworthiness.
+    # Deliberately narrow: variable references ($TOKEN, ${TOKEN}) and
+    # too-short lookalikes do not fire; the Authorization/Cookie
+    # exclusion is case-insensitive (HTTP header names are
+    # case-insensitive), while the G23 rule's own header-name match is
+    # case-sensitive, so a lowercase "authorization:" header fires
+    # neither rule — a documented narrowness, not a claim of full
+    # coverage. A literal PEM marker in another header also fires
+    # secret.private_key_marker; both findings are candidates and both
+    # are reported. G27, 2 Dec 2026.
+    ("code.credential_in_other_header_candidate", re.compile(
+        r"\b(?:curl|wget)\b[^\r\n]*?(?:-H|--header)\s*=?\s*[\"']?(?!(?i:Authorization|Cookie)\s*:)[A-Za-z][A-Za-z0-9_-]*\s*:\s*[^\"'\r\n]*?" + _SECRET_TOKEN_SHAPE
+    )),
 )
 COVERAGE = {
     "live_network_capture": "not_implemented",
