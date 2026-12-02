@@ -2,6 +2,12 @@
 
 Candidate date: 2026-10-30. This file records reproducible local checks, not certification.
 
+## Benign regression fixture expansion, Phase 9 (G61) — 2026-12-02
+
+- Full discovery passed all **341 tests** on Python 3.12.3, including four new benign regression tests. Plain discovery in this workspace intermittently rejected freshly written test files when their change timestamps moved during reads. The passing run synced temporary files after test setup writes and copies. The scanner's read checks and all test assertions ran as shipped.
+- The benign set grows from 54 to 58 scripts. Adds b55 (startup and config sourcing alongside an unrelated verified download, TN1–TN4), b56 (extract and apply a jq dot filter in the same file, TN7), and b57/b58 (download `setup.sh` and source `~/.bashrc` in separate files, X3). All four new fixtures returned zero findings through `inspect_source` and the real `scan()` path before regression assertions were added. The 58-file workspace reports zero download and zero archive correlations. Fifty-seven fixtures scan clean and b04 fires exactly `code.split_download_and_execute_candidate` by design. The b55 controls change the download target to `setup.sh` and run it with `sh setup.sh` or `./setup.sh`. Each fires only the split-download rule. The b56 control replaces the jq filter with `sh app-3.0/install.sh` and fires only `code.archive_extract_and_execute_candidate`. The same-name `source setup.sh` pair control stays silent under shipped G37. G59 §4 would correlate it.
+- The scanner continues to report observation-only candidates. The G59 §4 source/dot branch remains a design. See the [maintenance audit](MAINTENANCE.md) for research and advisory checks.
+
 ## Labeled evaluation corpus v19 (G60) — 2026-12-02
 
 - `python3 -m unittest discover -s tests` passed all 337 tests, including four new corpus-v19 tests.

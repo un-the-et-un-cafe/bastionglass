@@ -1901,7 +1901,7 @@ class Suite(unittest.TestCase):
              {"extraction_file_index": 1, "execution_file_index": 2, "pairs": 1}])
 
     def test_whole_benign_set_produces_no_cross_file_archive_correlation(self):
-        # G43: the repo's own 54-file benign set taken as one workspace
+        # G43: the repo's own 58-file benign set taken as one workspace
         # produces no archive-extraction correlation — b03 extracts
         # tool-1.2.3.tar.gz but executes nothing, and the multi-file
         # pairs (b22+b23, b24+b25, b26+b27, b28+b29, b30+b31, b32+b33,
@@ -1909,7 +1909,8 @@ class Suite(unittest.TestCase):
         # run local tools only;
         # the three G50 single-file shapes, the three G55 single-file
         # shapes and the three G58 single-file shapes download and
-        # inspect only and extract nothing.
+        # inspect only and extract nothing. b56 extracts and runs jq on
+        # data in the same file. b57/b58 download and source unrelated names.
         # A future benign fixture that extracts in one file and runs a
         # script from the extracted tree in another must either stay out
         # of the clean set or be recorded as a deliberate exception,
@@ -1919,7 +1920,7 @@ class Suite(unittest.TestCase):
         # a scanned fixture (it quotes rule patterns in prose).
         names = sorted(p.name for p in benign_dir.iterdir()
                        if p.is_file() and p.suffix in (".sh", ".py"))
-        self.assertEqual(len(names), 54)
+        self.assertEqual(len(names), 58)
         raws = [(benign_dir / name).read_bytes() for name in names]
         result = bg.correlate_cross_file_archive_extract_execute(raws)
         self.assertEqual(result["correlations"], [])
@@ -5933,7 +5934,7 @@ class Corpus(unittest.TestCase):
 
 
 class BenignRegression(unittest.TestCase):
-    """Benign regression fixtures (G18; Phase 2 G34; Phase 3 G38; Phase 4 G44; Phase 5 G47; Phase 6 G50; Phase 7 G55).
+    """Benign regression fixtures (G18; Phase 2 G34; Phase 3 G38; Phase 4 G44; Phase 5 G47; Phase 6 G50; Phase 7 G55; Phase 8 G58; Phase 9 G61).
 
     Realistic scripts that must scan clean — a false-positive guard for the
     growing rule set. The set is scanned through the real scan() path, so a
@@ -5958,11 +5959,10 @@ class BenignRegression(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_shipped_benign_fixtures_scan_clean(self):
-        self.assertEqual(len(self.names), 54)
+        self.assertEqual(len(self.names), 58)
         report = bg.scan(str(self.workspace), "project", self.names)
         self.assertTrue(report["complete"])
-        # Fifty-three of the fifty-four fixtures scan clean. The
-        # thirty-third, b04, is the
+        # Fifty-seven of the fifty-eight fixtures scan clean. b04 is the
         # documented G9 scope limit the G25 rule closes: downloading an
         # installer to a file and then running that same file is now a
         # split-download-and-execute candidate by design, so b04 fires
@@ -5982,8 +5982,8 @@ class BenignRegression(unittest.TestCase):
                     self.assertEqual(item["findings"], [])
 
     def test_whole_benign_set_produces_no_cross_file_correlation(self):
-        # G40: the twelve designed multi-file pairs are clean (G38, G44,
-        # G47, G58), and so is the whole set taken as one workspace — before
+        # G40: the thirteen designed multi-file pairs are clean (G38, G44,
+        # G47, G58, G61), and so is the whole set taken as one workspace — before
         # the same-file-download suppression the set correlated once (b26 ->
         # b04 on a shared "installer.sh" name), although b04's execution
         # is its own same-file download-and-execute and is already covered
@@ -5992,11 +5992,11 @@ class BenignRegression(unittest.TestCase):
         block = report["cross_file_correlations"]
         self.assertEqual(block["status"], "correlated")
         self.assertEqual(block["correlations"], [])
-        self.assertEqual(block["files_correlated"], list(range(54)))
+        self.assertEqual(block["files_correlated"], list(range(58)))
         self.assertFalse(block["partial"])
 
     def test_whole_benign_set_produces_no_cross_file_archive_correlation(self):
-        # G46: the whole 54-file benign set taken as one workspace
+        # G46: the whole 58-file benign set taken as one workspace
         # correlates clean through the wired scan path — the G44
         # extract/inspect pairs, the G47 extract/local-tool pairs and
         # the b03 extraction stay non-correlations, as the function-level
@@ -6005,14 +6005,14 @@ class BenignRegression(unittest.TestCase):
         block = report["cross_file_archive_correlations"]
         self.assertEqual(block["status"], "correlated")
         self.assertEqual(block["correlations"], [])
-        self.assertEqual(block["files_correlated"], list(range(54)))
+        self.assertEqual(block["files_correlated"], list(range(58)))
         self.assertFalse(block["partial"])
 
     def test_benign_set_is_nonempty_and_scannable(self):
         # Guards against a vacuous pass if the set is ever emptied, and
         # against a fixture that the scan would reject instead of observe.
         self.assertTrue(self.benign_dir.is_dir())
-        self.assertEqual(len(self.names), 54)
+        self.assertEqual(len(self.names), 58)
         for name in self.names:
             raw = (self.benign_dir / name).read_bytes()
             self.assertLessEqual(len(raw), bg.MAX_FILE_BYTES)
@@ -6056,10 +6056,13 @@ class BenignRegression(unittest.TestCase):
         self.assertNotIn("setup-2.0.sh", data)
         self.assertNotIn("events.json", data)
         self.assertNotIn("report-2.1.csv", data)
+        self.assertNotIn("tool.tar.gz", data)
+        self.assertNotIn("setup.sh.sha256", data)
+        self.assertNotIn("config.env", data)
         self.assertNotIn(str(self.workspace), data)
 
     def test_benign_set_covers_each_named_shape(self):
-        # The milestone's three named shapes must each be present, so a
+        # Each named shape must be present, so a
         # future edit cannot silently drop the coverage the set exists for.
         texts = {name: (self.benign_dir / name).read_text(encoding="utf-8")
                  for name in self.names}
@@ -6148,6 +6151,20 @@ class BenignRegression(unittest.TestCase):
         self.assertIn("python3 analyze.py events.json", joined)
         self.assertIn("curl -fsSL --remote-name file:///srv/releases/report-2.1.csv", joined)
         self.assertIn("head -n 20 report-2.1.csv", joined)
+
+        # Phase 9 (G61): unrelated startup/config sources and a jq dot
+        # filter after extraction. Each shape must occur in a single file.
+        startup = texts["b55-startup-source-config.sh"].splitlines()
+        for command in ("source ~/.bashrc", ". ~/.profile", "source config.env",
+                        "curl -fsSL -o tool.tar.gz https://example.invalid/releases/tool.tar.gz",
+                        "sha256sum -c tool.tar.gz.sha256", "tar -tzf tool.tar.gz"):
+            self.assertIn(command, startup)
+        extract = texts["b56-extract-jq-filter.sh"].splitlines()
+        self.assertLess(extract.index("tar -xzf app-3.0.tar.gz"),
+                        extract.index("jq . app-3.0/data.json"))
+        self.assertIn("curl -fsSL -o setup.sh https://example.invalid/releases/setup.sh",
+                      texts["b57-download-setup.sh"].splitlines())
+        self.assertIn("source ~/.bashrc", texts["b58-source-bashrc.sh"].splitlines())
 
     def test_benign_remote_name_downloads_scan_clean(self):
         # Phase 2 (G34): remote-name downloads that are only inspected
@@ -6435,6 +6452,65 @@ class BenignRegression(unittest.TestCase):
         self._pair_does_not_correlate(
             "b53-download-file-report.sh", "b54-inspect-file-report.sh",
             "report-2.1.csv")
+
+    def test_benign_g59_swap_fixtures_scan_clean_individually(self):
+        for name in ("b55-startup-source-config.sh", "b56-extract-jq-filter.sh",
+                     "b57-download-setup.sh", "b58-source-bashrc.sh"):
+            with self.subTest(name=name):
+                raw = (self.project / name).read_bytes()
+                self.assertEqual(bg.inspect_source(raw)["findings"], [])
+                report = bg.scan(str(self.workspace), "project", [name])
+                self.assertTrue(report["complete"])
+                self.assertEqual(report["candidate_findings"], 0)
+                self.assertEqual(report["files"][0]["status"], "observed")
+                self.assertEqual(report["files"][0]["findings"], [])
+
+    def test_benign_download_setup_source_bashrc_pair_does_not_correlate(self):
+        first, second = "b57-download-setup.sh", "b58-source-bashrc.sh"
+        for names in ([first, second], [second, first]):
+            with self.subTest(names=names):
+                report = bg.scan(str(self.workspace), "project", names)
+                self.assertTrue(report["complete"])
+                block = report["cross_file_correlations"]
+                self.assertEqual(block["status"], "correlated")
+                self.assertEqual(block["files_correlated"], [0, 1])
+                self.assertEqual(block["correlations"], [])
+                self.assertFalse(block["partial"])
+
+        # G59 §4 would correlate a same-name source. Shipped G37 has
+        # no source/dot branch, so even sourcing setup.sh stays silent.
+        (self.project / second).write_text("source setup.sh\n", encoding="utf-8")
+        report = bg.scan(str(self.workspace), "project", [first, second])
+        block = report["cross_file_correlations"]
+        self.assertEqual(block["status"], "correlated")
+        self.assertEqual(block["files_correlated"], [0, 1])
+        self.assertEqual(block["correlations"], [])
+
+    def test_benign_startup_download_execution_controls(self):
+        name = "b55-startup-source-config.sh"
+        startup = (self.benign_dir / name).read_text(encoding="utf-8")
+        # Give the download the same name as the execution target.
+        startup = startup.replace("tool.tar.gz", "setup.sh")
+        for execution in ("sh setup.sh", "./setup.sh"):
+            with self.subTest(execution=execution):
+                control = startup.replace("source ~/.bashrc", execution)
+                self._assert_scan_control(
+                    name, control, "code.split_download_and_execute_candidate")
+
+    def test_benign_extract_jq_execution_control(self):
+        name = "b56-extract-jq-filter.sh"
+        extract = (self.benign_dir / name).read_text(encoding="utf-8")
+        control = extract.replace("jq . app-3.0/data.json", "sh app-3.0/install.sh")
+        self._assert_scan_control(
+            name, control, "code.archive_extract_and_execute_candidate")
+
+    def _assert_scan_control(self, name, control, rule_id):
+        (self.project / name).write_text(control, encoding="utf-8")
+        report = bg.scan(str(self.workspace), "project", [name])
+        self.assertTrue(report["complete"])
+        self.assertEqual(report["candidate_findings"], 1)
+        self.assertEqual([f["rule_id"] for f in report["files"][0]["findings"]],
+                         [rule_id])
 
 
 if __name__ == "__main__":

@@ -67,16 +67,18 @@ in the same test proves the guard is sensitive: a known-bad one-liner
 | `b52-analyze-s3-data.sh` | Local tool run on the data downloaded by `b51` (`python3 analyze.py events.json`); the executed file is the local tool, not the downloaded name — the G37 correlation must not pair this file with `b51`. |
 | `b53-download-file-report.sh` | Report downloaded over `file://` under its remote name (`curl --remote-name`) in one file; inspection happens in `b54`. No execution here, so the G56 rule must not fire. |
 | `b54-inspect-file-report.sh` | First lines + line count of the report downloaded by `b53`; inspection only, never executed — the G37 cross-file correlation must not pair this file with `b53`. |
+| `b55-startup-source-config.sh` | Startup-style sourcing of `~/.bashrc`, `~/.profile` and `config.env` alongside an unrelated `tool.tar.gz` download, checksum verification and listing. Pins G59 TN1–TN4. Revisit this expectation deliberately when adopting G59 §4. |
+| `b56-extract-jq-filter.sh` | Extracts `app-3.0.tar.gz` and runs `jq . app-3.0/data.json` in the same file. The dot follows `jq`, outside shell command position. Pins the single-file form of G59 TN7. Revisit this expectation deliberately when adopting G59 §4. |
+| `b57-download-setup.sh` | Downloads and checksum-verifies `setup.sh` without executing it. The download half of G59 X3 pairs with `b58` for the regression check. Revisit the pair deliberately when adopting G59 §4. |
+| `b58-source-bashrc.sh` | Sources only `~/.bashrc`, so G37 must report zero pairs with `b57`. The source half of G59 X3. A same-name `source setup.sh` control also stays silent under shipped G37. G59 §4 would correlate that control, so revisit the pair and its control deliberately on adoption. |
 
 ## What a clean scan here means — and does not mean
 
-Fifty-three of the fifty-four fixtures scan clean; `b04` fires exactly one rule by
-design (see the table above) — that is the documented new scope of the
-G25 rule, not a false positive. A scan of this set is a check that the
-fifteen shipped rules behave as labeled on these fifty-four realistic scripts;
-it is not a safety claim about any of the shapes. In particular,
-`b01`/`b02`/`b09` decode material whose content the scanner
-never inspects. The set guards against false positives; the labeled
+Fifty-seven of the fifty-eight fixtures scan clean. By design, `b04`
+fires only `code.split_download_and_execute_candidate` because it runs
+the installer it downloaded. The set checks the scanner's findings on
+these scripts. Decoded content in `b01`, `b02` and `b09` remains outside
+the scan's scope. The set guards against false positives; the labeled
 evaluation corpora in `corpus/v1/`–`corpus/v19/` measure precision/recall.
 
 ## Rules for changing the set

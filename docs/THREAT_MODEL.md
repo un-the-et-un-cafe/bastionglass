@@ -29,7 +29,7 @@ The synthetic traffic API accepts bytes directly, validates a fixed JSON schema 
 
 ## Resource ceilings
 
-128 files; 256 KiB per file; 4 MiB total source bytes read, including failed/raced reads; 512 UTF-8 bytes per relative path and at most 12 components. Source reports contain at most one entry per rule per observed file. Cross-file correlation (G37, function only): 128 files; 256 KiB per file; 4 MiB total; at most 4,096 distinct downloaded names; at most 1,000 correlations, capped and declared. Traffic fixtures: 64 KiB, at most 256 events, maximum 2^30 bytes as a numeric measurement per event. Adapter documents (synthetic harness only, G19): 64 KiB, at most 256 events; forbidden-field rejections disable the adapter past 3 events in one document; dropped events are counted, never silently lost. These are **input limits**, not CPU/RAM quotas enforced by an external sandbox.
+128 files; 256 KiB per file; 4 MiB total source bytes read, including failed/raced reads; 512 UTF-8 bytes per relative path and at most 12 components. Source reports contain at most one entry per rule per observed file. Cross-file download correlation (G37, included in scan reports since G40): 128 files; 256 KiB per file; 4 MiB total; at most 4,096 distinct downloaded names; at most 1,000 correlations, capped and declared. Traffic fixtures: 64 KiB, at most 256 events, maximum 2^30 bytes as a numeric measurement per event. Adapter documents (synthetic harness only, G19): 64 KiB, at most 256 events; forbidden-field rejections disable the adapter past 3 events in one document; dropped events are counted, never silently lost. These are **input limits**, not CPU/RAM quotas enforced by an external sandbox.
 
 ## Planned adapter boundary (design only, G7)
 
