@@ -156,8 +156,8 @@ for the same reason. A scan with a correlation exits 1, the same
    `installer.sh` name). That is the §6 cost, measured rather than
    hypothesised, and the wiring lands with the §2 suppression (no pair
    when the execution file downloads the same name itself), after which
-   the whole benign set correlates clean, pinned by a test. G62
-   reconfirmed this on all 58 fixtures. Residual
+   the whole benign set correlates clean, pinned by a test. G64
+   reconfirmed this on all 64 fixtures, including the suffixed execution pair. Residual
    limitation, recorded honestly: the false-positive rate on real
    multi-file workspaces beyond the synthetic and labeled sets is still
    unmeasured; the correlation stays candidate-only

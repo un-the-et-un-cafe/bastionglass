@@ -1939,7 +1939,7 @@ class Suite(unittest.TestCase):
              {"extraction_file_index": 1, "execution_file_index": 2, "pairs": 1}])
 
     def test_whole_benign_set_produces_no_cross_file_archive_correlation(self):
-        # G43: the repo's own 58-file benign set taken as one workspace
+        # G43: the repo's own 64-file benign set taken as one workspace
         # produces no archive-extraction correlation — b03 extracts
         # tool-1.2.3.tar.gz but executes nothing, and the multi-file
         # pairs (b22+b23, b24+b25, b26+b27, b28+b29, b30+b31, b32+b33,
@@ -1958,7 +1958,7 @@ class Suite(unittest.TestCase):
         # a scanned fixture (it quotes rule patterns in prose).
         names = sorted(p.name for p in benign_dir.iterdir()
                        if p.is_file() and p.suffix in (".sh", ".py"))
-        self.assertEqual(len(names), 58)
+        self.assertEqual(len(names), 64)
         raws = [(benign_dir / name).read_bytes() for name in names]
         result = bg.correlate_cross_file_archive_extract_execute(raws)
         self.assertEqual(result["correlations"], [])
@@ -5439,11 +5439,13 @@ class Corpus(unittest.TestCase):
         self.assertEqual(result["correlation"]["true_positives"], 1)
         self.assertNotIn("archive_correlation", result)
 
-    def test_corpus_v19_schema_version_mismatch_rejected(self):
+    def test_corpus_v19_and_v20_schema_version_mismatch_rejected(self):
         good_entry = self.entry("ok", "safe.py", "negative", [], "rules")
         cases = {
             "v19 schema with v18 version": json.dumps({"schema": "bastionglass.corpus.v19", "version": "18", "entries": [good_entry]}).encode(),
             "v19 schema with v20 version": json.dumps({"schema": "bastionglass.corpus.v19", "version": "20", "entries": [good_entry]}).encode(),
+            "v20 schema with v19 version": json.dumps({"schema": "bastionglass.corpus.v20", "version": "19", "entries": [good_entry]}).encode(),
+            "v20 schema with v21 version": json.dumps({"schema": "bastionglass.corpus.v20", "version": "21", "entries": [good_entry]}).encode(),
             "v21 schema": json.dumps({"schema": "bastionglass.corpus.v21", "version": "21", "entries": [good_entry]}).encode(),
         }
         for label, raw in cases.items():
@@ -6047,7 +6049,7 @@ class Corpus(unittest.TestCase):
 
 
 class BenignRegression(unittest.TestCase):
-    """Benign regression fixtures (G18; Phase 2 G34; Phase 3 G38; Phase 4 G44; Phase 5 G47; Phase 6 G50; Phase 7 G55; Phase 8 G58; Phase 9 G61).
+    """Benign regression fixtures (G18; Phase 2 G34; Phase 3 G38; Phase 4 G44; Phase 5 G47; Phase 6 G50; Phase 7 G55; Phase 8 G58; Phase 9 G61; Phase 10 G64).
 
     Realistic scripts that must scan clean — a false-positive guard for the
     growing rule set. The set is scanned through the real scan() path, so a
@@ -6061,21 +6063,26 @@ class BenignRegression(unittest.TestCase):
         self.project = self.workspace / "project"
         self.project.mkdir()
         self.benign_dir = Path(bg.__file__).parent / "fixtures" / "benign"
-        # Fixture scripts only: the directory README is documentation, not a
-        # scanned fixture (it quotes rule patterns in prose).
+        # Check every entry except the README so an unsupported suffix or
+        # broken link fails setup instead of dropping a fixture from the scan.
         self.names = sorted(p.name for p in self.benign_dir.iterdir()
-                            if p.is_file() and p.suffix in (".sh", ".py"))
+                            if p.name != "README.md")
         for name in self.names:
-            shutil.copyfile(self.benign_dir / name, self.project / name)
+            source = self.benign_dir / name
+            self.assertIn(source.suffix, (".sh", ".py"), name)
+            self.assertFalse(source.is_symlink(), name)
+            self.assertTrue(source.is_file(), name)
+            self.assertLessEqual(source.stat().st_size, bg.MAX_FILE_BYTES, name)
+            shutil.copyfile(source, self.project / name)
 
     def tearDown(self):
         self.tmp.cleanup()
 
     def test_shipped_benign_fixtures_scan_clean(self):
-        self.assertEqual(len(self.names), 58)
+        self.assertEqual(len(self.names), 64)
         report = bg.scan(str(self.workspace), "project", self.names)
         self.assertTrue(report["complete"])
-        # Fifty-seven of the fifty-eight fixtures scan clean. b04 is the
+        # Sixty-three of the sixty-four fixtures scan clean. b04 is the
         # documented G9 scope limit the G25 rule closes: downloading an
         # installer to a file and then running that same file is now a
         # split-download-and-execute candidate by design, so b04 fires
@@ -6084,6 +6091,8 @@ class BenignRegression(unittest.TestCase):
         # fixtures/benign/README.md; corpus v7 (G26) re-measures its
         # corpus counterpart n11 the same way.
         self.assertEqual(report["candidate_findings"], 1)
+        self.assertEqual([item["file_index"] for item in report["files"]],
+                         list(range(len(self.names))))
         for item in report["files"]:
             with self.subTest(file_index=item["file_index"]):
                 self.assertEqual(item["status"], "observed")
@@ -6095,8 +6104,8 @@ class BenignRegression(unittest.TestCase):
                     self.assertEqual(item["findings"], [])
 
     def test_whole_benign_set_produces_no_cross_file_correlation(self):
-        # G40: the thirteen designed multi-file pairs are clean (G38, G44,
-        # G47, G58, G61), and so is the whole set taken as one workspace — before
+        # G40: the fourteen designed multi-file pairs are clean (G38, G44,
+        # G47, G58, G61, G64), and so is the whole set taken as one workspace — before
         # the same-file-download suppression the set correlated once (b26 ->
         # b04 on a shared "installer.sh" name), although b04's execution
         # is its own same-file download-and-execute and is already covered
@@ -6105,11 +6114,11 @@ class BenignRegression(unittest.TestCase):
         block = report["cross_file_correlations"]
         self.assertEqual(block["status"], "correlated")
         self.assertEqual(block["correlations"], [])
-        self.assertEqual(block["files_correlated"], list(range(58)))
+        self.assertEqual(block["files_correlated"], list(range(len(self.names))))
         self.assertFalse(block["partial"])
 
     def test_whole_benign_set_produces_no_cross_file_archive_correlation(self):
-        # G46: the whole 58-file benign set taken as one workspace
+        # G46: the whole 64-file benign set taken as one workspace
         # correlates clean through the wired scan path — the G44
         # extract/inspect pairs, the G47 extract/local-tool pairs and
         # the b03 extraction stay non-correlations, as the function-level
@@ -6118,14 +6127,14 @@ class BenignRegression(unittest.TestCase):
         block = report["cross_file_archive_correlations"]
         self.assertEqual(block["status"], "correlated")
         self.assertEqual(block["correlations"], [])
-        self.assertEqual(block["files_correlated"], list(range(58)))
+        self.assertEqual(block["files_correlated"], list(range(len(self.names))))
         self.assertFalse(block["partial"])
 
     def test_benign_set_is_nonempty_and_scannable(self):
         # Guards against a vacuous pass if the set is ever emptied, and
         # against a fixture that the scan would reject instead of observe.
         self.assertTrue(self.benign_dir.is_dir())
-        self.assertEqual(len(self.names), 58)
+        self.assertEqual(len(self.names), 64)
         for name in self.names:
             raw = (self.benign_dir / name).read_bytes()
             self.assertLessEqual(len(raw), bg.MAX_FILE_BYTES)
@@ -6172,6 +6181,11 @@ class BenignRegression(unittest.TestCase):
         self.assertNotIn("tool.tar.gz", data)
         self.assertNotIn("setup.sh.sha256", data)
         self.assertNotIn("config.env", data)
+        for value in ('$HOME/.profile', "local-services.log", "service-status.json",
+                      "local-setup.sh", "local-tool.sh", "local-config.sh",
+                      "local-env.sh", "local-healthcheck.sh", "maintenance.sh",
+                      "maintenance.sh.old", "maintenance.sh.bak", "maintenance.sh.orig"):
+            self.assertNotIn(value, data)
         self.assertNotIn(str(self.workspace), data)
 
     def test_benign_set_covers_each_named_shape(self):
@@ -6278,6 +6292,70 @@ class BenignRegression(unittest.TestCase):
         self.assertIn("curl -fsSL -o setup.sh https://example.invalid/releases/setup.sh",
                       texts["b57-download-setup.sh"].splitlines())
         self.assertIn("source ~/.bashrc", texts["b58-source-bashrc.sh"].splitlines())
+
+        # Phase 10 (G64): preserve command position, quoting, and the
+        # same-file download/filter ordering.
+        startup = texts["b59-quoted-startup-profile.sh"].splitlines()
+        self.assertLess(startup.index('. "$HOME/.profile"'),
+                        startup.index("grep -c ready local-services.log"))
+        downloaded_json = texts["b60-download-jq-filter.sh"].splitlines()
+        self.assertLess(downloaded_json.index(
+            "curl -fsSL -o service-status.json https://example.invalid/data/service-status.json"),
+            downloaded_json.index("jq . service-status.json"))
+        quoted = texts["b61-run-quoted-local-tool.sh"].splitlines()
+        for command in ('sh "local-setup.sh"', "bash 'local-tool.sh'",
+                        'source "local-config.sh"', ". 'local-env.sh'"):
+            self.assertIn(command, quoted)
+        self.assertIn("sh -c './local-healthcheck.sh'",
+                      texts["b62-wrap-local-tool.sh"].splitlines())
+        self.assertIn(
+            "curl -fsSL -o maintenance.sh https://example.invalid/releases/maintenance.sh",
+            texts["b63-download-maintenance.sh"].splitlines())
+        suffixed = texts["b64-run-suffixed-maintenance.sh"].splitlines()
+        for command in ("sh maintenance.sh.old", "source maintenance.sh.bak",
+                        "./maintenance.sh.orig"):
+            self.assertIn(command, suffixed)
+
+    def _assert_benign_scan(self, names):
+        report = bg.scan(str(self.workspace), "project", names)
+        self.assertTrue(report["complete"])
+        self.assertEqual(report["candidate_findings"], 0)
+        self.assertEqual([(item["file_index"], item["status"], item["findings"])
+                          for item in report["files"]],
+                         [(index, "observed", []) for index in range(len(names))])
+        return report
+
+    def test_benign_quoted_startup_profile_scans_clean(self):
+        self._assert_benign_scan(["b59-quoted-startup-profile.sh"])
+
+    def test_benign_jq_dot_on_downloaded_json_scans_clean(self):
+        self._assert_benign_scan(["b60-download-jq-filter.sh"])
+
+    def test_benign_quoted_local_tool_names_scan_clean(self):
+        self._assert_benign_scan(["b61-run-quoted-local-tool.sh"])
+
+    def test_benign_wrapped_local_tool_scans_clean(self):
+        self._assert_benign_scan(["b62-wrap-local-tool.sh"])
+
+    def test_benign_download_and_suffixed_execution_do_not_correlate(self):
+        first, second = "b63-download-maintenance.sh", "b64-run-suffixed-maintenance.sh"
+        for names in ([first, second], [second, first]):
+            with self.subTest(names=names):
+                report = self._assert_benign_scan(names)
+                for key in ("cross_file_correlations", "cross_file_archive_correlations"):
+                    block = report[key]
+                    self.assertEqual(block["status"], "correlated")
+                    self.assertEqual(block["files_correlated"], [0, 1])
+                    self.assertEqual(block["correlations"], [])
+                    self.assertFalse(block["partial"])
+                    self.assertFalse(block["correlations_capped"])
+
+        (self.project / second).write_text("sh maintenance.sh\n", encoding="utf-8")
+        report = self._assert_benign_scan([first, second])
+        self.assertEqual(report["cross_file_correlations"]["correlations"], [{
+            "download_file_index": 0, "execution_file_index": 1,
+            "pairs": 1, "classification": "candidate_requires_review",
+        }])
 
     def test_benign_remote_name_downloads_scan_clean(self):
         # Phase 2 (G34): remote-name downloads that are only inspected

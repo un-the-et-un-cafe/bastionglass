@@ -4,8 +4,9 @@ Realistic scripts that must scan clean — a false-positive guard for the
 growing rule set (G18, 30 Nov 2026). The regression test in
 `tests/test_bastionglass.py` (`BenignRegression`) scans the fixture scripts in
 this directory (`.sh`/`.py` files, not this README)
-through the real `scan()` path and asserts zero findings, so a rule change
-that starts flagging ordinary tooling fails here first. A negative control
+through the real `scan()` path. It asserts zero findings on the clean
+fixtures and exactly one expected finding on b04. A rule change that
+starts flagging ordinary tooling fails here first. A negative control
 in the same test proves the guard is sensitive: a known-bad one-liner
 (`curl … | sh`) in the same scan path still fires its rule.
 
@@ -71,15 +72,21 @@ in the same test proves the guard is sensitive: a known-bad one-liner
 | `b56-extract-jq-filter.sh` | Extracts `app-3.0.tar.gz` and runs `jq . app-3.0/data.json` in the same file. The dot follows `jq`, outside shell command position. Pins the single-file form of G59 TN7. |
 | `b57-download-setup.sh` | Downloads and checksum-verifies `setup.sh` without executing it. The download half of G59 X3 pairs with `b58` for the regression check. |
 | `b58-source-bashrc.sh` | Sources only `~/.bashrc`, so G37 must report zero pairs with `b57`. The source half of G59 X3. Since G62, the same-name `source setup.sh` sensitivity control produces one G37 candidate pair. |
+| `b59-quoted-startup-profile.sh` | Sources the quoted startup path `"$HOME/.profile"` using dot, then counts matching lines in a local log. |
+| `b60-download-jq-filter.sh` | Downloads JSON to an explicit output file, then parses it with `jq .` in a separate command. Pins the download-side form of G59 TN7. |
+| `b61-run-quoted-local-tool.sh` | Runs and sources quoted local names through `sh`, `bash`, `source` and dot. None of the names is downloaded. Pins G59 TN10's quoted-target shape. |
+| `b62-wrap-local-tool.sh` | Runs a local tool through `sh -c './local-healthcheck.sh'`. Pins G59 TN12's wrapper shape. |
+| `b63-download-maintenance.sh` | Downloads `maintenance.sh` and reads its first five lines. The download half of the G64 pair with b64. |
+| `b64-run-suffixed-maintenance.sh` | Runs or sources local `.old`, `.bak` and `.orig` variants of `maintenance.sh`. The G64 pair reports zero download correlations in both manifest orders. The exact-name control produces one. |
 
 ## What a clean scan here means — and does not mean
 
-Fifty-seven of the fifty-eight fixtures scan clean. By design, `b04`
+Sixty-three of the sixty-four fixtures scan clean. By design, `b04`
 fires only `code.split_download_and_execute_candidate` because it runs
 the installer it downloaded. The set checks the scanner's findings on
 these scripts. Decoded content in `b01`, `b02` and `b09` remains outside
 the scan's scope. The set guards against false positives; the labeled
-evaluation corpora in `corpus/v1/`–`corpus/v19/` measure precision/recall.
+evaluation corpora in `corpus/v1/`–`corpus/v20/` measure precision/recall.
 
 ## Rules for changing the set
 
@@ -89,6 +96,6 @@ evaluation corpora in `corpus/v1/`–`corpus/v19/` measure precision/recall.
   benign lookalike here when the new rule has one.
 - A fixture that starts firing must be fixed by narrowing the rule or by
   documenting the new scope — never by quietly deleting the fixture.
-- Files must stay UTF-8 with no NUL byte, under the per-file size cap, and
+- Fixture entries must be regular scripts. Files must stay UTF-8 with no NUL byte, under the per-file size cap, and
   use only allowed suffixes (`.sh`, `.py` here), or the scan rejects them
   and the regression test fails.

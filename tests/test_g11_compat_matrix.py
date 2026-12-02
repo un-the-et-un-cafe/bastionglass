@@ -54,7 +54,7 @@ class G11CompatMatrixTests(unittest.TestCase):
         self.assertIn("unknown_series_not_covered", self.text)
 
     def test_verification_record_suite_count_matches_discovered_tests(self):
-        match = re.search(r"(\d+) tests passed", self.text)
+        match = re.search(r"(\d+) tests discovered", self.text)
         self.assertIsNotNone(match, "verification record must state a test count")
         stated = int(match.group(1))
         loader = unittest.TestLoader()
@@ -286,8 +286,8 @@ class G11CompatMatrixTests(unittest.TestCase):
 
     def test_version_matches_milestone_tag(self):
         # Jakob's standing tag rule: the in-code VERSION follows the tag.
-        self.assertEqual(bg.VERSION, "0.1.59")
-        self.assertIn("v0.1.59", ROADMAP.read_text(encoding="utf-8"))
+        self.assertEqual(bg.VERSION, "0.1.60")
+        self.assertIn("v0.1.60", ROADMAP.read_text(encoding="utf-8"))
         self.assertIn("v0.1.19", CHANGELOG.read_text(encoding="utf-8"))
         tracker = MILESTONES.read_text(encoding="utf-8")
         g11 = [line for line in tracker.splitlines() if "G11 —" in line]

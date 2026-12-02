@@ -2,6 +2,14 @@
 
 Candidate date: 2026-10-30. This file records reproducible local checks, not certification.
 
+## Benign regression fixture expansion, Phase 10 (G64) — 2026-12-02
+
+- Before writing fixture tests, scanned all six candidates individually with `scan()`. Each scan observed the complete input and returned zero findings and zero pairs in both correlation blocks. All six candidates joined the set.
+- The b63/b64 workspace returned zero findings and zero download and archive pairs in both manifest orders. The exact-name control `sh maintenance.sh` yielded one download pair. The complete 64-file workspace yielded zero pairs of either kind and one finding on b04, `code.split_download_and_execute_candidate`.
+- Full discovery passed all 354 tests with `python3 -m unittest discover -s tests`.
+- Five new tests cover the six fixtures through the same scan path. Shape and report-content checks cover the new scripts. The whole-set checks require every manifest index and a complete scan or correlation block.
+- These observations are limited to the pinned fixtures. See the [maintenance audit](MAINTENANCE.md#g64-rotating-audit-and-research) for research, source-read checks and advisory freshness.
+
 ## Labeled evaluation corpus v20 (G63) — 2026-12-02
 
 - v20 preserves the 222 v19 entries in order and all 261 fixture files byte for byte. It adds 27 labels in 36 files under the existing size limits. All 20 G62 boundary labels match. v19 reproduces 212/222 and v20 matches 234/249, both with CLI exit 1. The [v20 record](../corpus/v20/README.md) includes the per-rule and correlation counts and all 15 mismatch IDs.

@@ -8,7 +8,7 @@ The intended platform includes malware detection, endpoint detection and respons
 
 Independent security assessment and, where appropriate, external certification are goals; neither is currently held. No assessment, certification or future feature can prove a workspace safe or guarantee freedom from present or future vulnerabilities.
 
-## What works in v0.1.59
+## What works in v0.1.60
 
 - Explicit workspace, project and file manifest. No recursive discovery of a home directory, credentials, Git history or unrelated projects.
 - Component-by-component directory opens with `O_NOFOLLOW`; regular single-link files only. Symlinks, hardlinks, special files and dot paths are rejected.
@@ -17,6 +17,10 @@ Independent security assessment and, where appropriate, external certification a
 - Read-only comparison against a separately reviewed, manifest-bound hash baseline. Hash matches never establish safety.
 - Strict **synthetic-only** traffic-event analysis. It rejects payload, URL, hostname, IP, cookie and credential fields instead of attempting unreliable redaction.
 - No application network calls, subprocess execution, package installation, privilege changes, file modification, self-update or external reporting.
+
+The 64-script benign regression set exercises the real scan path. The expected
+result is one finding on b04 and zero cross-file download and archive
+correlations. See the [fixture inventory](fixtures/benign/README.md).
 
 ## Target capabilities
 

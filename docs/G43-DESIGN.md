@@ -183,7 +183,7 @@ scan surface.
    so the archive correlation now measures TP 7 / TN 11 at
    precision/recall 1.0 on labeled data). This review additionally measured
    the correlation through the wired scan path on a real multi-file
-   workspace — the repo's own 58-file benign set — and it correlates
+   workspace — the repo's own 64-file benign set — and it correlates
    clean: zero archive correlations (b03 extracts `tool-1.2.3.tar.gz`
    but executes nothing; the three G44 pairs extract in one file and
    inspect only in another; the three G47 pairs extract in one file and
@@ -193,7 +193,9 @@ scan surface.
    G61 adds b56, which extracts and applies a jq filter in one file,
    b55, which sources startup/config files alongside an unrelated
    download, and b57/b58, which download and source different names).
-   The scan-level test pins zero archive correlations. Unlike G40,
+   G64 adds six fixtures covering local execution, JSON parsing after a
+   download and suffixed execution targets. The scan-level test pins zero
+   archive correlations. Unlike G40,
    no semantic refinement was needed: the G40 suppression was adopted
    from the start, so the benign set was already clean at function
    level and stayed clean through the wired path. Residual limitation,
@@ -278,7 +280,7 @@ cap at 1,000 with the flag set),
 (the G40 suppression, adopted from the start, with sensitivity control
 and multi-source case),
 `test_whole_benign_set_produces_no_cross_file_archive_correlation`
-(the repo's own 58-file benign set as one workspace correlates clean,
+(the repo's own 64-file benign set as one workspace correlates clean,
 including the G61 startup/download, extract/jq and download/source
 shapes),
 `test_benign_extract_app_data_local_tool_pair_does_not_correlate`
@@ -329,4 +331,5 @@ the archive correlation measures TP 7 / TN 11 at precision/recall 1.0
 on labeled data.
 
 G62 remeasured the 58-file benign workspace with zero archive pairs.
+G64 reproduced the result on 64 fixtures.
 In v19 the archive correlation now matches all 19 labels (TP 8, TN 11).
