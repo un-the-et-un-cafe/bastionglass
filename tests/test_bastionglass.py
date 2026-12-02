@@ -499,6 +499,72 @@ class Suite(unittest.TestCase):
         self.assertLess(time.monotonic() - start, 2.0)
         self.assertEqual(findings, [])
 
+    def test_credential_in_url_narrowing_detected(self):
+        # G48 (docs/G48-STUDY.md): the URL alternative is position-aware
+        # — a token fires in the userinfo, in the query or fragment, or
+        # as the whole final path segment (optionally after a ":" — the
+        # dict:// "d:<key>" form). Every documented detection still
+        # fires: query, fragment, userinfo, whole-final-segment over
+        # http(s)/ftp/file/dict, a final segment followed by a query,
+        # and a final segment with a trailing slash.
+        sk = b"sk-" + b"abcdefghij1234567890abcdef12"
+        ghp = b"ghp_" + b"abcdefghij1234567890abcdefghij12"
+        for raw in (
+            b"curl https://example.invalid/api?token=" + sk + b"\n",
+            b"curl https://example.invalid/api#" + sk + b"\n",
+            b"curl \"https://" + sk + b"@example.invalid/api\"\n",
+            b"curl https://" + sk + b".example.invalid/api\n",
+            b"curl https://example.invalid/" + sk + b"\n",
+            b"curl https://example.invalid/" + sk + b"?x=1\n",
+            b"curl https://example.invalid/" + sk + b"/\n",
+            b"curl ftp://example.invalid/" + sk + b"\n",
+            b"curl file:///tmp/" + ghp + b"\n",
+            b"curl dict://example.invalid/d:" + sk + b"\n",
+            b"curl s3://bucket/key?token=" + sk + b"\n",
+            b"curl FTP://example.invalid/x?token=" + sk + b"\n",
+            b"wget \"https://example.invalid/api?next=https://x.invalid/?token=" + sk + b"\"\n",
+        ):
+            findings = bg.inspect_source(raw)["findings"]
+            self.assertEqual([f["rule_id"] for f in findings], ["code.credential_in_header_or_url_candidate"])
+            self.assertEqual(findings[0]["classification"], "candidate_requires_review")
+            self.assertEqual(findings[0]["matches"], 1)
+
+    def test_credential_in_url_narrowing_negatives(self):
+        # G48 (docs/G48-STUDY.md): a token as a non-final path segment
+        # or as a substring inside a longer segment no longer fires —
+        # those are the benign shapes (a release path, a filename, a
+        # webhook-style path token). The webhook shape is a deliberate
+        # recall cost, pinned here: a token embedded in a path segment
+        # (bot<token>/…) is missed by design, and so is a token as a
+        # non-final segment even when the URL also carries a query.
+        sk = b"sk-" + b"abcdefghij1234567890abcdef12"
+        ghp = b"ghp_" + b"abcdefghij1234567890abcdefghij12"
+        for raw in (
+            b"curl \"https://example.invalid/releases/" + sk + b"/package.tar.gz\"\n",
+            b"curl \"https://example.invalid/files/" + ghp + b"/report.pdf\"\n",
+            b"curl \"ftp://example.invalid/pub/" + sk + b"/tool.tar.gz\"\n",
+            b"curl \"https://example.invalid/files/report-" + sk + b".pdf\"\n",
+            b"curl \"https://api.telegram.org/bot" + sk + b"/sendMessage\"\n",
+            b"curl \"https://example.invalid/" + sk + b"/file?x=1\"\n",
+        ):
+            findings = bg.inspect_source(raw)["findings"]
+            self.assertNotIn("code.credential_in_header_or_url_candidate",
+                             [f["rule_id"] for f in findings])
+            self.assertEqual(findings, [])
+
+    def test_credential_in_url_narrowing_many_lines_stay_fast(self):
+        # G48: the three-branch URL alternative must stay linear — the
+        # maximal-work case is a mid-path token, where every branch is
+        # tried and the final-segment lookahead fails, so a file of
+        # 2,000 such lines scans fast and reports nothing.
+        sk = b"sk-" + b"abcdefghij1234567890abcdef12"
+        raw = b"curl \"https://example.invalid/releases/" + sk + b"/package.tar.gz\"\n"
+        raw = raw * 2000
+        start = time.monotonic()
+        findings = bg.inspect_source(raw)["findings"]
+        self.assertLess(time.monotonic() - start, 2.0)
+        self.assertEqual(findings, [])
+
     def test_credential_in_header_or_url_negatives(self):
         # A variable reference, a too-short lookalike, a token with no
         # curl/wget invocation, a token posted as data (the G21 rule's
@@ -562,6 +628,10 @@ class Suite(unittest.TestCase):
                 bg.inspect_source(b"curl -s -H \"Authorization: Bearer sk-abcdefghij1234567890abcdef12\" https://example.invalid/x\n" + raw)
             with self.assertRaises(bg.BoundaryError):
                 bg.inspect_source(b"curl ftp://example.invalid/x?token=" + sk + b"\n" + raw)
+            # G48: the same malformed rejection holds for the narrowed
+            # final-segment URL branch.
+            with self.assertRaises(bg.BoundaryError):
+                bg.inspect_source(b"curl https://example.invalid/" + sk + b"\n" + raw)
 
     def test_credential_in_header_or_url_size_cap(self):
         (self.project / "big.sh").write_bytes(

@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.43"
+VERSION = "0.1.44"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -474,31 +474,40 @@ RULES = (
     )),
     # Literal credential/token in a header or URL: a curl/wget
     # Authorization/Cookie header value (-H/--header, quoted or unquoted)
-    # or the request URL (query, fragment or path) containing a known
-    # secret-token shape (the same shapes as G21). This is the second
-    # context G21 deliberately left uncovered: the threat-model
-    # "Source → findings" row recorded headers and URLs as missed until
-    # now. A candidate only: the rule flags the exfiltration shape, not a
-    # proven leak, and says nothing about the destination's
-    # trustworthiness. Deliberately narrow: variable references ($TOKEN,
-    # ${TOKEN}) and too-short lookalikes ("sk-abc") do not fire; only
-    # Authorization and Cookie headers are covered (other header names,
-    # e.g. X-Api-Key, are covered by the G27 rule); the URL alternative
-    # covers any scheme of two or more characters (G35, 2 Dec 2026 —
-    # http(s), ftp, file and custom schemes such as s3: curl supports
-    # schemes beyond HTTP(S), and -L follows redirects without
-    # validating each destination, so a token in an ftp:// or file://
-    # URL now fires). A one-character "scheme" (a drive-letter-like
-    # C://) is not a URL scheme and does not fire. The
-    # Authorization/Cookie header-name match is case-insensitive (HTTP
-    # header names are case-insensitive), so a lowercase "authorization:"
-    # header fires this rule (G31, 2 Dec 2026 — it previously fired
-    # neither rule). A literal PEM marker in a header also fires
-    # secret.private_key_marker; both findings are candidates and both
-    # are reported. G23, 2 Dec 2026.
+    # or the request URL containing a known secret-token shape (the same
+    # shapes as G21). This is the second context G21 deliberately left
+    # uncovered: the threat-model "Source → findings" row recorded
+    # headers and URLs as missed until now. A candidate only: the rule
+    # flags the exfiltration shape, not a proven leak, and says nothing
+    # about the destination's trustworthiness. Deliberately narrow:
+    # variable references ($TOKEN, ${TOKEN}) and too-short lookalikes
+    # ("sk-abc") do not fire; only Authorization and Cookie headers are
+    # covered (other header names, e.g. X-Api-Key, are covered by the
+    # G27 rule); the URL alternative covers any scheme of two or more
+    # characters (G35, 2 Dec 2026 — http(s), ftp, file and custom
+    # schemes such as s3: curl supports schemes beyond HTTP(S), and -L
+    # follows redirects without validating each destination, so a token
+    # in an ftp:// or file:// URL now fires). A one-character "scheme"
+    # (a drive-letter-like C://) is not a URL scheme and does not fire.
+    # The Authorization/Cookie header-name match is case-insensitive
+    # (HTTP header names are case-insensitive), so a lowercase
+    # "authorization:" header fires this rule (G31, 2 Dec 2026 — it
+    # previously fired neither rule). The URL alternative is
+    # position-aware (G48, 2 Dec 2026 — see docs/G48-STUDY.md): a token
+    # fires in the userinfo (before the first "/"), in the query or
+    # fragment (after the first "?" or "#"), or as the whole final path
+    # segment (optionally after a ":" — the dict:// "d:<key>" form), but
+    # NOT as a non-final path segment or as a substring inside a longer
+    # segment: those are the benign shapes the old any-substring match
+    # flagged (a release path such as /releases/sk-…/package.tar.gz, a
+    # filename such as report-sk-….pdf). A literal PEM marker in a
+    # header also fires secret.private_key_marker; both findings are
+    # candidates and both are reported. G23, 2 Dec 2026.
     ("code.credential_in_header_or_url_candidate", re.compile(
         r"\b(?:curl|wget)\b[^\r\n]*?(?:-H|--header)\s*=?\s*[\"']?(?i:Authorization|Cookie)\s*:\s*[^\"'\r\n]*?" + _SECRET_TOKEN_SHAPE +
-        r"|\b(?:curl|wget)\b[^\r\n]*?[A-Za-z][A-Za-z0-9+.-]{1,}://\S*?" + _SECRET_TOKEN_SHAPE
+        r"|\b(?:curl|wget)\b[^\r\n]*?[A-Za-z][A-Za-z0-9+.-]{1,}://(?:[^/\s\"'#?]*?" + _SECRET_TOKEN_SHAPE +
+        r"|[^?\s\"']*?[?#][^\s\"']*?" + _SECRET_TOKEN_SHAPE +
+        r"|[^\s\"'#?]*?(?:/|:)" + _SECRET_TOKEN_SHAPE + r"(?:/(?=[?#\s\"']|$)|(?=[?#\s\"']|$)))"
     )),
     # Split download-and-execute: a remote fetch saved to a file (curl -o /
     # --output, wget -O / --output-document) in the same file as a later
