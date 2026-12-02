@@ -58,13 +58,22 @@ in the same test proves the guard is sensitive: a known-bad one-liner
 | `b43-notify-telegram-id.sh` | Bot status check through the Telegram Bot API using a bot id carried as a whole non-final path segment on the webhook host (`api.telegram.org/<token>/sendMessage`) — the id sits in a non-final segment, so the G23 rule (position-aware since G48) must not fire; the data payload carries only a variable reference and plain text, so the G21 rule must not fire either. The G53 swap case 3 shape, pinned here so a future adoption of the G53 §4 allowlist design must update it deliberately rather than silently re-admitting it. |
 | `b44-post-webhook-id.sh` | Deployment event posted to a self-hosted webhook receiver whose URL carries a token-shaped id as a whole non-final segment (`hooks.example.invalid/<token>/trigger`) — the host is unlisted and the id sits in a non-final segment, so the G23 rule (position-aware since G48) must not fire; the data payload carries only plain text and a variable reference, so the G21 rule must not fire either. The G53 swap case 2/9 shape, pinned here so a future allowlist adoption must update it deliberately rather than silently re-admitting it. |
 | `b45-check-telegram-bot.sh` | Telegram bot identity check with wget, using the real Telegram form: the token is embedded in a segment (`bot<token>`) and a real Telegram token is `<digits>:<35 characters starting AA>` — a format none of the six token shapes covers — so the G23 rule must not fire on either ground. The G53 swap case 5 shape, pinned here so a future token-shape addition must update it deliberately rather than silently re-admitting it. The response is only printed, never executed, so the G25/G29 rules must not fire either. |
+| `b46-ftp-remote-name-download-verify.sh` | Remote-name download over `ftp://` (`curl -O`), checksum-verified and listed, never executed — the G56 non-http(s) remote-name rule must not fire. |
+| `b47-file-remote-name-download-inspect.sh` | Remote-name download over `file://` (`curl --remote-name`), first lines + line count only, never executed — the G56 rule must not fire. |
+| `b48-s3-remote-name-download-analyze.sh` | Remote-name download over `s3://` (`curl -O`), then local tools run on the data (`python3 -m json.tool`, `jq`) — the downloaded file is an argument to local tools, never executed, so the G56 rule must not fire. |
+| `b49-download-ftp-installer.sh` | Installer downloaded over `ftp://` under its remote name (`curl -O`) in one file; inspection happens in `b50`. No execution here, so the G56 rule must not fire. |
+| `b50-inspect-ftp-installer.sh` | First lines + version string of the installer downloaded by `b49`; inspection only, never executed — the G37 cross-file correlation must not pair this file with `b49`. |
+| `b51-download-s3-data.sh` | Data file downloaded over `s3://` under its remote name (`curl -O`) in one file; analysis runs in `b52`. The data file itself is never executed, so the G56 rule must not fire here. |
+| `b52-analyze-s3-data.sh` | Local tool run on the data downloaded by `b51` (`python3 analyze.py events.json`); the executed file is the local tool, not the downloaded name — the G37 correlation must not pair this file with `b51`. |
+| `b53-download-file-report.sh` | Report downloaded over `file://` under its remote name (`curl --remote-name`) in one file; inspection happens in `b54`. No execution here, so the G56 rule must not fire. |
+| `b54-inspect-file-report.sh` | First lines + line count of the report downloaded by `b53`; inspection only, never executed — the G37 cross-file correlation must not pair this file with `b53`. |
 
 ## What a clean scan here means — and does not mean
 
-Forty-four of the forty-five fixtures scan clean; `b04` fires exactly one rule by
+Fifty-three of the fifty-four fixtures scan clean; `b04` fires exactly one rule by
 design (see the table above) — that is the documented new scope of the
 G25 rule, not a false positive. A scan of this set is a check that the
-fifteen shipped rules behave as labeled on these forty-five realistic scripts;
+fifteen shipped rules behave as labeled on these fifty-four realistic scripts;
 it is not a safety claim about any of the shapes. In particular,
 `b01`/`b02`/`b09` decode material whose content the scanner
 never inspects. The set guards against false positives; the labeled

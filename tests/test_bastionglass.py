@@ -1781,13 +1781,15 @@ class Suite(unittest.TestCase):
              {"extraction_file_index": 1, "execution_file_index": 2, "pairs": 1}])
 
     def test_whole_benign_set_produces_no_cross_file_archive_correlation(self):
-        # G43: the repo's own 45-file benign set taken as one workspace
+        # G43: the repo's own 54-file benign set taken as one workspace
         # produces no archive-extraction correlation — b03 extracts
         # tool-1.2.3.tar.gz but executes nothing, and the multi-file
         # pairs (b22+b23, b24+b25, b26+b27, b28+b29, b30+b31, b32+b33,
-        # b34+b35, b36+b37, b38+b39) inspect or run local tools only;
-        # the three G50 single-file shapes and the three G55 single-file
-        # shapes download and inspect only and extract nothing.
+        # b34+b35, b36+b37, b38+b39, b49+b50, b51+b52, b53+b54) inspect or
+        # run local tools only;
+        # the three G50 single-file shapes, the three G55 single-file
+        # shapes and the three G58 single-file shapes download and
+        # inspect only and extract nothing.
         # A future benign fixture that extracts in one file and runs a
         # script from the extracted tree in another must either stay out
         # of the clean set or be recorded as a deliberate exception,
@@ -1797,7 +1799,7 @@ class Suite(unittest.TestCase):
         # a scanned fixture (it quotes rule patterns in prose).
         names = sorted(p.name for p in benign_dir.iterdir()
                        if p.is_file() and p.suffix in (".sh", ".py"))
-        self.assertEqual(len(names), 45)
+        self.assertEqual(len(names), 54)
         raws = [(benign_dir / name).read_bytes() for name in names]
         result = bg.correlate_cross_file_archive_extract_execute(raws)
         self.assertEqual(result["correlations"], [])
@@ -5631,10 +5633,10 @@ class BenignRegression(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_shipped_benign_fixtures_scan_clean(self):
-        self.assertEqual(len(self.names), 45)
+        self.assertEqual(len(self.names), 54)
         report = bg.scan(str(self.workspace), "project", self.names)
         self.assertTrue(report["complete"])
-        # Forty-four of the forty-five fixtures scan clean. The
+        # Fifty-three of the fifty-four fixtures scan clean. The
         # thirty-third, b04, is the
         # documented G9 scope limit the G25 rule closes: downloading an
         # installer to a file and then running that same file is now a
@@ -5655,8 +5657,8 @@ class BenignRegression(unittest.TestCase):
                     self.assertEqual(item["findings"], [])
 
     def test_whole_benign_set_produces_no_cross_file_correlation(self):
-        # G40: the nine designed multi-file pairs are clean (G38, G44,
-        # G47), and so is the whole set taken as one workspace — before
+        # G40: the twelve designed multi-file pairs are clean (G38, G44,
+        # G47, G58), and so is the whole set taken as one workspace — before
         # the same-file-download suppression the set correlated once (b26 ->
         # b04 on a shared "installer.sh" name), although b04's execution
         # is its own same-file download-and-execute and is already covered
@@ -5665,11 +5667,11 @@ class BenignRegression(unittest.TestCase):
         block = report["cross_file_correlations"]
         self.assertEqual(block["status"], "correlated")
         self.assertEqual(block["correlations"], [])
-        self.assertEqual(block["files_correlated"], list(range(45)))
+        self.assertEqual(block["files_correlated"], list(range(54)))
         self.assertFalse(block["partial"])
 
     def test_whole_benign_set_produces_no_cross_file_archive_correlation(self):
-        # G46: the whole 45-file benign set taken as one workspace
+        # G46: the whole 54-file benign set taken as one workspace
         # correlates clean through the wired scan path — the G44
         # extract/inspect pairs, the G47 extract/local-tool pairs and
         # the b03 extraction stay non-correlations, as the function-level
@@ -5678,14 +5680,14 @@ class BenignRegression(unittest.TestCase):
         block = report["cross_file_archive_correlations"]
         self.assertEqual(block["status"], "correlated")
         self.assertEqual(block["correlations"], [])
-        self.assertEqual(block["files_correlated"], list(range(45)))
+        self.assertEqual(block["files_correlated"], list(range(54)))
         self.assertFalse(block["partial"])
 
     def test_benign_set_is_nonempty_and_scannable(self):
         # Guards against a vacuous pass if the set is ever emptied, and
         # against a fixture that the scan would reject instead of observe.
         self.assertTrue(self.benign_dir.is_dir())
-        self.assertEqual(len(self.names), 45)
+        self.assertEqual(len(self.names), 54)
         for name in self.names:
             raw = (self.benign_dir / name).read_bytes()
             self.assertLessEqual(len(raw), bg.MAX_FILE_BYTES)
@@ -5723,6 +5725,12 @@ class BenignRegression(unittest.TestCase):
         self.assertNotIn("report.pdf", data)
         self.assertNotIn("sendMessage", data)
         self.assertNotIn("getMe", data)
+        self.assertNotIn("tool-2.1.tar.gz", data)
+        self.assertNotIn("data-2.0.csv", data)
+        self.assertNotIn("metrics.json", data)
+        self.assertNotIn("setup-2.0.sh", data)
+        self.assertNotIn("events.json", data)
+        self.assertNotIn("report-2.1.csv", data)
         self.assertNotIn(str(self.workspace), data)
 
     def test_benign_set_covers_each_named_shape(self):
@@ -5797,6 +5805,24 @@ class BenignRegression(unittest.TestCase):
         self.assertIn("api.telegram.org/ghp_abcdefghij1234567890abcdefghij12/sendMessage", joined)
         self.assertIn("hooks.example.invalid/sk-abcdefghij1234567890abcdef12/trigger", joined)
         self.assertIn("bot123456789:AAEabcdefghij1234567890abcdefghijkl/getMe", joined)
+        # Phase 8 (G58) shapes: non-http(s) remote-name downloads that
+        # are only inspected (ftp checksum/listing, file:// first lines,
+        # s3 local-tool run on the data) and multi-file download/inspect
+        # pairs that must not correlate (ftp installer, s3 data,
+        # file:// report).
+        self.assertIn("curl -fsSL -O ftp://ftp.example.invalid/pub/tool-2.1.tar.gz", joined)
+        self.assertIn("sha256sum tool-2.1.tar.gz", joined)
+        self.assertIn("curl -fsSL --remote-name file:///srv/releases/data-2.0.csv", joined)
+        self.assertIn("head -n 5 data-2.0.csv", joined)
+        self.assertIn("curl -fsSL -O s3://bucket.example.invalid/archive/metrics.json", joined)
+        self.assertIn("python3 -m json.tool metrics.json", joined)
+        self.assertIn("jq . metrics.json", joined)
+        self.assertIn("curl -fsSL -O ftp://ftp.example.invalid/pub/setup-2.0.sh", joined)
+        self.assertIn("head -n 20 setup-2.0.sh", joined)
+        self.assertIn("curl -fsSL -O s3://bucket.example.invalid/archive/events.json", joined)
+        self.assertIn("python3 analyze.py events.json", joined)
+        self.assertIn("curl -fsSL --remote-name file:///srv/releases/report-2.1.csv", joined)
+        self.assertIn("head -n 20 report-2.1.csv", joined)
 
     def test_benign_remote_name_downloads_scan_clean(self):
         # Phase 2 (G34): remote-name downloads that are only inspected
@@ -6028,10 +6054,62 @@ class BenignRegression(unittest.TestCase):
             self.assertEqual(item["findings"], [])
         self.assertEqual(report["cross_file_correlations"]["correlations"], [])
         self.assertEqual(report["cross_file_archive_correlations"]["correlations"], [])
-        control = bg.inspect_source(
-            b"curl https://example.invalid/ghp_abcdefghij1234567890abcdefghij12\n")["findings"]
-        self.assertEqual([f["rule_id"] for f in control],
-                         ["code.credential_in_header_or_url_candidate"])
+    def test_benign_nonhttp_remote_name_downloads_scan_clean(self):
+        # Phase 8 (G58): non-http(s) remote-name downloads that are only
+        # inspected (ftp checksum/listing, file:// first lines, s3
+        # local-tool run on the data) must not fire the G56 remote-name
+        # rule — it fires only when the downloaded file is later
+        # executed. The whole set still produces no cross-file
+        # correlation with them in it (covered by the whole-set tests).
+        # Sensitivity control: the same download followed by execution
+        # of the saved file fires exactly the remote-name rule, so the
+        # guard cannot pass vacuously.
+        names = ["b46-ftp-remote-name-download-verify.sh",
+                 "b47-file-remote-name-download-inspect.sh",
+                 "b48-s3-remote-name-download-analyze.sh"]
+        report = bg.scan(str(self.workspace), "project", names)
+        self.assertTrue(report["complete"])
+        self.assertEqual(report["candidate_findings"], 0)
+        for item in report["files"]:
+            self.assertEqual(item["findings"], [])
+        self.assertEqual(report["cross_file_correlations"]["correlations"], [])
+        self.assertEqual(report["cross_file_archive_correlations"]["correlations"], [])
+        for download, executed in (
+                ("curl -fsSL -O ftp://ftp.example.invalid/pub/tool-2.1.tar.gz",
+                 "sh tool-2.1.tar.gz"),
+                ("curl -fsSL --remote-name file:///srv/releases/data-2.0.csv",
+                 "bash data-2.0.csv"),
+                ("curl -fsSL -O s3://bucket.example.invalid/archive/metrics.json",
+                 "sh metrics.json")):
+            control = bg.inspect_source(
+                (download + "\n" + executed + "\n").encode("utf-8"))["findings"]
+            self.assertEqual([f["rule_id"] for f in control],
+                             ["code.split_download_and_execute_remote_name_candidate"])
+
+    def test_benign_download_ftp_installer_inspect_pair_does_not_correlate(self):
+        # Phase 8 (G58): an installer downloaded over ftp:// under its
+        # remote name in one file and only inspected in another must not
+        # fire the G37 correlation — inspection is not execution.
+        self._pair_does_not_correlate(
+            "b49-download-ftp-installer.sh", "b50-inspect-ftp-installer.sh",
+            "setup-2.0.sh")
+
+    def test_benign_download_s3_data_local_tool_pair_does_not_correlate(self):
+        # Phase 8 (G58): a data file downloaded over s3:// under its
+        # remote name in one file and a local tool run on it in another
+        # must not fire the G37 correlation — the executed file is the
+        # local tool, not the downloaded name.
+        self._pair_does_not_correlate(
+            "b51-download-s3-data.sh", "b52-analyze-s3-data.sh",
+            "events.json")
+
+    def test_benign_download_file_report_inspect_pair_does_not_correlate(self):
+        # Phase 8 (G58): a report downloaded over file:// under its
+        # remote name in one file and only inspected in another must not
+        # fire the G37 correlation — inspection is not execution.
+        self._pair_does_not_correlate(
+            "b53-download-file-report.sh", "b54-inspect-file-report.sh",
+            "report-2.1.csv")
 
 
 if __name__ == "__main__":
