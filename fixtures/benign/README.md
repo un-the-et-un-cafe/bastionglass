@@ -52,13 +52,16 @@ in the same test proves the guard is sensitive: a known-bad one-liner
 | `b37-check-docs.sh` | Local tools run on the docs extracted by `b36` (`wc -l`, `grep`, `cp` on `docs-1.4/README.md` / `CHANGELOG.md` / `LICENSE.txt`); the extracted files are arguments to local tools, never executed — the G43 cross-file archive correlation must not pair this file with `b36`. |
 | `b38-extract-to-stage.sh` | Source archive extracted with `tar -xzf` into an explicit `-C /tmp/stage` staging directory in one file; the build check runs in `b39`. No execution here, so the G41 rule must not fire. |
 | `b39-build-staged.sh` | Build check (`make -C`) run on the source staged by `b38`; the correlation's execution shape covers a shell running a script, or a script executed directly, so a build tool is out of scope by design — the G43 cross-file archive correlation must not pair this file with `b38`. |
+| `b40-download-release-token-path.sh` | Release archive downloaded from a URL carrying a token-shaped segment mid-path (`/releases/<token>/package.tar.gz`), then checksum-verified and listed — the token shape sits in a non-final path segment, so the G23 rule (position-aware since G48) must not fire; the archive is only listed, never executed. |
+| `b41-download-report-token-name.sh` | Report downloaded from a URL whose final segment embeds a token-shaped substring (`report-<token>.pdf`), then inspected (`file`, `wc -c`) — the token shape sits inside a longer segment, not as the whole segment, so the G23 rule (position-aware since G48) must not fire; the file is only inspected, never executed. |
+| `b42-notify-telegram-bot.sh` | Build notification posted through a webhook-style URL whose path embeds a token-shaped substring (`bot<token>/sendMessage`) — the token shape sits inside a longer segment, so the G23 rule (position-aware since G48) must not fire; the data payload carries only a variable reference and plain text, so the G21 rule must not fire either. The webhook path token is the pinned G48 recall cost — missed by design — recorded here as a benign shape. |
 
 ## What a clean scan here means — and does not mean
 
-Thirty-eight of the thirty-nine fixtures scan clean; `b04` fires exactly one rule by
+Forty-one of the forty-two fixtures scan clean; `b04` fires exactly one rule by
 design (see the table above) — that is the documented new scope of the
 G25 rule, not a false positive. A scan of this set is a check that the
-fifteen shipped rules behave as labeled on these thirty-nine realistic scripts;
+fifteen shipped rules behave as labeled on these forty-two realistic scripts;
 it is not a safety claim about any of the shapes. In particular,
 `b01`/`b02`/`b09` decode material whose content the scanner
 never inspects. The set guards against false positives; the labeled
