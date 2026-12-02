@@ -16,13 +16,20 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.32"
+VERSION = "0.1.33"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
 MAX_PATH_BYTES = 512
 MAX_TRAFFIC_BYTES = 64 * 1024
 MAX_EVENTS = 256
+MAX_CORRELATIONS = 1000
+# Distinct downloaded filenames the cross-file correlation (G37) will
+# build one execution alternation over. A manifest naming more distinct
+# downloaded files than this is rejected instead of correlating, so a
+# hostile manifest cannot force a giant alternation: 128 files at the
+# 256 KiB cap could otherwise name hundreds of thousands of files.
+MAX_CORRELATION_NAMES = 4096
 ALLOWED_SUFFIXES = {".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".rs", ".c", ".h", ".java", ".kt", ".swift", ".md", ".txt", ".json", ".toml", ".yml", ".yaml", ".css", ".html", ".sh", ".bash"}
 BLOCKED_NAMES = {"credentials", "secrets", "passwords", "id_rsa", "id_ed25519", "authorized_keys", "known_hosts", "config.json", "token.json", "tokens.json", "credentials.json", "secrets.json", "package-lock.json"}
 # Known secret-token shapes, shared by the G21 credential-in-data rule and
@@ -570,6 +577,98 @@ def inspect_source(raw: bytes) -> dict:
         if count:
             findings.append({"rule_id": rule_id, "matches": min(count, 1000), "matches_capped": count > 1000, "classification": "candidate_requires_review"})
     return {"sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw), "findings": findings}
+
+
+def correlate_cross_file_download_execute(files):
+    """Report download/execution pairs split across scanned files (G37).
+
+    Design: docs/G37-DESIGN.md. The G25/G29 matchers see one scanned file
+    at a time, so a download saved in one file and executed in another is
+    still missed by every shipped rule. This function correlates the two
+    halves across a manifest: for each file it collects the names saved by
+    explicit-output downloads (curl -o/--output, wget -O/--output-document)
+    and remote-name downloads (curl -O/--remote-name, plain wget), and the
+    names executed in that file (a shell running the file, or the file
+    executed directly at a command position); a name downloaded in one
+    file and executed in a different file is one candidate pair. A
+    candidate only: the same filename in two unrelated scripts is the
+    documented false-positive cost, and a matching name is not the same
+    file — the correlation never compares bytes or hashes, never reads a
+    file, makes no network call and spawns no subprocess. It is a pure
+    function over caller-supplied bytes (one entry per scanned file, in
+    manifest order); it is NOT wired into scan(), so it reports nothing
+    on real scans until a reviewed wiring lands (design §5). Correlations
+    carry file indices and a pair count only — no filenames or matching
+    text are ever echoed, keeping the report redaction invariant.
+    Distinct downloaded names are capped at MAX_CORRELATION_NAMES (4096);
+    a manifest naming more is rejected instead of correlating.
+    """
+    if not isinstance(files, list) or not 1 <= len(files) <= MAX_FILES:
+        reject("invalid_correlation")
+    total = 0
+    texts = []
+    for raw in files:
+        if not isinstance(raw, bytes):
+            reject("invalid_correlation")
+        if len(raw) > MAX_FILE_BYTES:
+            reject("file_limit")
+        total += len(raw)
+        if total > MAX_TOTAL_BYTES:
+            reject("file_limit")
+        try:
+            text = raw.decode("utf-8", errors="strict")
+        except UnicodeDecodeError:
+            reject("unsupported_encoding")
+        if "\x00" in text:
+            reject("unsupported_encoding")
+        texts.append(text)
+    downloaded_by = {}
+    for index, text in enumerate(texts):
+        names = {match.group(1) for match in _SPLIT_DOWNLOAD_RE.finditer(text)}
+        for match in _SPLIT_DOWNLOAD_REMOTE_NAME_RE.finditer(text):
+            name = _remote_name_from_url(match.group(1))
+            if name is not None:
+                names.add(name)
+        for name in names:
+            downloaded_by.setdefault(name, set()).add(index)
+    if len(downloaded_by) > MAX_CORRELATION_NAMES:
+        reject("invalid_correlation")
+    pairs = {}
+    if downloaded_by:
+        # The execution pattern is the G25/G29 shape, built once over the
+        # union of downloaded names (longest-first, as in the matchers) and
+        # run over every file: a generic filename capture here would let a
+        # bare shell keyword swallow the next line's real execution (the
+        # direct-execution branch matches "\nsh" as an executed file named
+        # "sh", consuming the keyword the shell branch needed). Sharing
+        # the matchers' shape also shares their semantics, including the
+        # recorded narrowness that a downloaded name followed by a word
+        # boundary matches ("setup.sh.old" matches a download of
+        # "setup.sh") — one documented narrowness, not two behaviours.
+        names = sorted(downloaded_by, key=len, reverse=True)
+        execution_re = re.compile(
+            r"(?:\b(?:sudo\s+)?(?:/(?:usr/)?bin/)?(?<![\w.])(?:sh|bash|zsh|dash)\s+(?:\./|/)?"
+            r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:\./|/)?)"
+            r"(?P<name>" + "|".join(re.escape(n) for n in names) + r")\b"
+        )
+        for index, text in enumerate(texts):
+            executed = {match.group("name") for match in execution_re.finditer(text)}
+            for name in executed:
+                for source in sorted(downloaded_by[name]):
+                    if source != index:
+                        pairs.setdefault((source, index), set()).add(name)
+    correlations = [
+        {"download_file_index": download, "execution_file_index": execution,
+         "pairs": len(names), "classification": "candidate_requires_review"}
+        for (download, execution), names in sorted(pairs.items())
+    ]
+    capped = len(correlations) > MAX_CORRELATIONS
+    return {
+        "schema": "bastionglass.cross-file-correlation.v1",
+        "correlations": correlations[:MAX_CORRELATIONS],
+        "correlations_capped": capped,
+        "security_verdict": "not_provided",
+    }
 
 
 def openssl_advisory_observation(version_text: object) -> dict:
