@@ -218,7 +218,9 @@ evidence bar for shipping in this milestone. The branch is the only
 candidate that satisfies the condition on the measurement, and it is
 recorded, not shipped.
 
-## 4. The Phase-2 design (recorded, not shipped)
+## 4. The Phase-2 design (adopted in G62)
+
+The original G59 word boundary scored 211/222 on v19 because it flagged n114. A negative lookahead for name/path characters (`(?![\w./-])`) and a positive delimiter lookahead (`(?=$|[\s;|&<>()])`) each scored 212/222 and preserved every documented v1–v18 mismatch set. G62 uses the delimiter lookahead because the name alphabet alone also accepts word continuations such as `setup.sh+old`. The delimiter applies after the full unquoted target at all five sites. The archive sites match the exact root followed by a slash, so a suffixed root stays silent and a suffixed script inside the known root remains in scope. See [G62 validation](VALIDATION.md#sourcedot-execution-adoption-g62--2026-12-02) for the gate results. The numbered design below records the original proposal.
 
 If a future milestone adopts the branch, it adopts it in this form,
 at all five sites together:
@@ -272,6 +274,9 @@ at all five sites together:
 
 ## 5. Verification
 
+The results below record the G59 study. G62 adoption results appear in
+[the validation record](VALIDATION.md#sourcedot-execution-adoption-g62--2026-12-02).
+
 - All eighteen corpora re-measure with exactly their documented
   mismatch sets after this run (v1 20/20 clean, v2 26/27 n11, v3
   36/37 n11, v4 46/47 n11, v5 55/57 n11+n25, v6 65/67 n11+n29, v7
@@ -303,11 +308,7 @@ at all five sites together:
 
 ## 6. Residual narrownesses (recorded honestly)
 
-- Execution through `source`/`.` still does not fire. TP1–TP13
-  and X1/X2 stay the pinned G59 recall cost, now studied: the only
-  candidate that satisfies the milestone's condition on the swap
-  measurement passes the labeled sets vacuously, and adoption is
-  gated on corpus v19 (G60) plus the benign pins (G61).
+- G62 covers TP1–TP13 and X1/X2, with the v19 labels and G61 benign pins measured through the shipped scanner.
 - Sourcing a bundled local script stays out of scope, by the same
   scope limit as direct execution of a bundled local script (§1).
   The candidate recovers `source`/`.` only within the existing
@@ -317,11 +318,7 @@ at all five sites together:
 - Quoted names, `sh -c` wrapping, leading whitespace before the
   keyword and `sudo source` stay uncovered (TN10–TN12) — shared
   narrownesses of the shipped execution branches, not new holes.
-- The `\b` prefix narrowness is shared with the shipped matchers:
-  under the candidate, `source setup.sh.old` fires when `setup.sh`
-  was downloaded (TN13), because a word boundary follows the
-  shorter name. A future narrowing must change all five sites
-  together, as G37 already documents for the shipped shape.
+- G62 resolves the shared word-boundary prefix match at all five sites. TN13 (v19 n114) stays silent. Archive targets still use tree membership inferred from the exact root, without knowledge of archive contents.
 
 ## 7. Research grounding
 

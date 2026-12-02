@@ -2,6 +2,13 @@
 
 Candidate date: 2026-10-30. This file records reproducible local checks, not certification.
 
+## Source/dot-execution adoption (G62) — 2026-12-02
+
+- Full discovery passed **345 tests** on Python 3.12.3. Four new tests cover single-file target boundaries, same-file suppression, malformed input and the size cap. The six G59 study tests were revisited, including a many-lines test of the execution pass with a fixed name set and 2,000 and 8,000 near matches.
+- The original G59 word boundary scored 211/222 on v19 because it flagged n114. A negative lookahead for name/path characters (`(?![\w./-])`) and a positive delimiter lookahead (`(?=$|[\s;|&<>()])`) each scored 212/222 and preserved every documented v1–v18 mismatch set. G62 uses the delimiter lookahead because the name alphabet alone also accepts word continuations such as `setup.sh+old`. The delimiter applies after the full unquoted target at all five sites. The archive sites match the exact root followed by a slash, so a suffixed root stays silent and a suffixed script inside the known root remains in scope.
+- Frozen corpus results with exact mismatch sets: v1 20/20, v2 26/27 (n11), v3 36/37 (n11), v4 46/47 (n11), v5 55/57 (n11, n25), v6 65/67 (n11, n29), v7 75/77 (n29, n35), v8 85/87 (n35, n40), v9 96/97 (n40), v10 107/107, v11 117/117, v12 131/132 (n64), v13 141/142 (n64), v14 156/157 (n64), v15 159/160 (n64), v16 171/172 (n64), v17 171/182 (n64, n87–n96), v18 182/192 (n87–n96), v19 212/222 (n87–n96). The thirty G62 labels p88–p102 and n102–n116 have precision and recall 1.0. Across all v19 single-file rules, precision is 98/108 and recall is 1.0. The download correlation has TP 9 and TN 9, and the archive correlation has TP 8 and TN 11. Both have zero false positives and false negatives.
+- The 58-file benign workspace produced zero pairs for both correlations. Fifty-seven fixtures were clean and b04 fired only `code.split_download_and_execute_candidate`. Measurements are limited to the labeled and benign cases.
+
 ## Benign regression fixture expansion, Phase 9 (G61) — 2026-12-02
 
 - Full discovery passed all **341 tests** on Python 3.12.3, including four new benign regression tests. Plain discovery in this workspace intermittently rejected freshly written test files when their change timestamps moved during reads. The passing run synced temporary files after test setup writes and copies. The scanner's read checks and all test assertions ran as shipped.

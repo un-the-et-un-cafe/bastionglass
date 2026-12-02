@@ -59,9 +59,9 @@ order. Output: `{"schema": "bastionglass.cross-file-archive-correlation.v1",
   so the same scope limits apply (the archive stem directory, or the
   explicit `-C`/`-d` directory; `-C .`/`/` falls back to the stem; a
   variable or unusable directory yields no roots).
-- Executions, per file: a shell running a script under a root, or the
-  script executed directly at a command position — the G41 execution
-  shape, built once over the union of extraction roots (longest-first),
+- Executions, per file: a shell running a script under a root, direct
+  execution, or command-position sourcing. The G41 execution shape is
+  built once over the union of extraction roots (longest-first)
   and run over every file. See §3 for why the pattern is built from roots
   rather than capturing any path.
 - A pair is one candidate correlation: a root extracted in file `i` and
@@ -105,11 +105,11 @@ shell branch matches `"bash\nsh"` the same way. So a two-line script
 `#!/bin/sh` + `sh tool/install.sh` would correlate nothing. Building
 the pattern from the extraction-root union avoids that — the captured
 root must be an extracted root — and reuses the exact G41 semantics.
-Consequence, shared deliberately: the G41 narrownesses apply unchanged
-(an execution under an absolute path with intermediate components
-before the root, and execution through `sh -c`, `source` / `.`, are
-not covered) — one documented narrowness per shape, not two behaviours;
-see the recorded audit findings in `docs/MAINTENANCE.md`.
+Since G62 the pattern includes command-position `source` and dot
+execution and requires a delimiter after the complete target path.
+The root must be followed by a slash, so a suffixed root stays
+silent. The rule still matches script paths under that root without
+knowing the archive's members.
 
 ## 4. Bounds and invariants
 
@@ -234,8 +234,8 @@ Inherited from G41: an execution under an absolute path with
 intermediate components before the root (`/home/user/tool/install.sh`
 after `tar -xzf tool.tar.gz`) is not covered; a `tar`/`unzip` reached
 through `xargs`/`time` or inside a quoted subshell is not seen (no
-command-position prefix); execution through `sh -c`, `source` / `.`
-is not covered. New: the correlation is wired into `scan()` since G46
+command-position prefix); execution through `sh -c` is also outside
+the matcher. New: the correlation is wired into `scan()` since G46
 (see §5), and the correlation's precision/recall is measured since
 corpus v14 (G45): TP 7, TN 8, precision/recall 1.0 on the labeled
 multi-file entries — extended since corpus v15 (G49) to TP 7, TN 11,
@@ -327,3 +327,6 @@ leg was extended by G49 (2 Dec 2026, v0.1.45): corpus v15 adds those
 same three shapes as `no_correlation` archive entries (n78–n80), so
 the archive correlation measures TP 7 / TN 11 at precision/recall 1.0
 on labeled data.
+
+G62 remeasured the 58-file benign workspace with zero archive pairs.
+In v19 the archive correlation now matches all 19 labels (TP 8, TN 11).

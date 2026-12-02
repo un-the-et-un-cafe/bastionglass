@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.57"
+VERSION = "0.1.58"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -91,6 +91,11 @@ def _remote_name_from_url(url):
     return name
 
 
+# Require a delimiter after the full name or extracted-tree path.
+# A word boundary alone also accepts the dot in setup.sh.old.
+_EXECUTION_TARGET_END = r"(?=$|[\s;|&<>()])"
+
+
 class _SplitDownloadAndExecute:
     """Two-pass matcher for the split download-and-execute rule (G25).
 
@@ -109,8 +114,7 @@ class _SplitDownloadAndExecute:
     execution, scanning resumes after that execution. Downloaded names
     are alternated longest-first, so when two downloaded names are
     prefix-related (``setup.sh`` and ``setup.sh.old``) the executed file
-    resolves to the longer name actually named, rather than the shorter
-    prefix the ``\\b`` after a backreference would have accepted.
+    resolves to the exact target before a delimiter (G62).
     """
 
     def finditer(self, text):
@@ -125,8 +129,9 @@ class _SplitDownloadAndExecute:
         # the download line, so the merge below would skip it).
         execution_re = re.compile(
             r"(?:\b(?:sudo\s+)?(?:/(?:usr/)?bin/)?(?<![\w.])(?:sh|bash|zsh|dash)\s+(?:\./|/)?"
-            r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:\./|/)?)"
-            r"(?P<name>" + "|".join(re.escape(n) for n in names) + r")\b"
+            r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:\./|/)?"
+            r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:source\s+|\.\s+)(?:\./|/)?)"
+            r"(?P<name>" + "|".join(re.escape(n) for n in names) + r")" + _EXECUTION_TARGET_END
         )
         executions = [(m.start(), m.end(), m.group("name"))
                       for m in execution_re.finditer(text)]
@@ -180,8 +185,9 @@ class _SplitDownloadAndExecuteRemoteName:
         # guard as the G25 matcher above.
         execution_re = re.compile(
             r"(?:\b(?:sudo\s+)?(?:/(?:usr/)?bin/)?(?<![\w.])(?:sh|bash|zsh|dash)\s+(?:\./|/)?"
-            r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:\./|/)?)"
-            r"(?P<name>" + "|".join(re.escape(n) for n in names) + r")\b"
+            r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:\./|/)?"
+            r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:source\s+|\.\s+)(?:\./|/)?)"
+            r"(?P<name>" + "|".join(re.escape(n) for n in names) + r")" + _EXECUTION_TARGET_END
         )
         executions = [(m.start(), m.end(), m.group("name"))
                       for m in execution_re.finditer(text)]
@@ -354,8 +360,8 @@ class _ArchiveExtractAndExecute:
     """Two-pass matcher for the archive-extraction-then-execution rule (G41).
 
     An archive extraction (tar -x, unzip) in the same file as a later
-    execution of a script from the extracted tree — a shell running it,
-    or the script executed directly. This is the Evoke
+    execution of a script from the extracted tree through a shell,
+    direct execution, or source/dot. This is the Evoke
     installer-decrypts-archive-then-runs chain from the G37 design §7,
     which the download matchers miss because extracting a bundled
     archive is not a curl/wget download. The executed script's name is
@@ -390,9 +396,10 @@ class _ArchiveExtractAndExecute:
         # guard as the G25/G29 matchers.
         execution_re = re.compile(
             r"(?:\b(?:sudo\s+)?(?:/(?:usr/)?bin/)?(?<![\w.])(?:sh|bash|zsh|dash)\s+(?:\./|/)?"
-            r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:\./|/)?)"
+            r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:\./|/)?"
+            r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:source\s+|\.\s+)(?:\./|/)?)"
             r"(?P<root>" + "|".join(re.escape(root) for root in roots_all) + r")/"
-            r"[A-Za-z0-9_][A-Za-z0-9_.\-/]*\b"
+            r"[A-Za-z0-9_][A-Za-z0-9_.\-/]*" + _EXECUTION_TARGET_END
         )
         executions = [(m.start(), m.end(), m.group("root")) for m in execution_re.finditer(text)]
         resume_after = 0
@@ -846,8 +853,8 @@ def correlate_cross_file_download_execute(files):
     halves across a manifest: for each file it collects the names saved by
     explicit-output downloads (curl -o/--output, wget -O/--output-document)
     and remote-name downloads (curl -O/--remote-name, plain wget), and the
-    names executed in that file (a shell running the file, or the file
-    executed directly at a command position); a name downloaded in one
+    names executed in that file (a shell running the file, direct
+    execution, or source/dot at a command position); a name downloaded in one
     file and executed in a different file is one candidate pair. A
     candidate only: the same filename in two unrelated scripts is the
     documented false-positive cost, and a matching name is not the same
@@ -903,15 +910,14 @@ def correlate_cross_file_download_execute(files):
         # bare shell keyword swallow the next line's real execution (the
         # direct-execution branch matches "\nsh" as an executed file named
         # "sh", consuming the keyword the shell branch needed). Sharing
-        # the matchers' shape also shares their semantics, including the
-        # recorded narrowness that a downloaded name followed by a word
-        # boundary matches ("setup.sh.old" matches a download of
-        # "setup.sh") — one documented narrowness, not two behaviours.
+        # the matchers' shape keeps the execution-target boundary and
+        # source/dot command positions consistent with same-file findings.
         names = sorted(downloaded_by, key=len, reverse=True)
         execution_re = re.compile(
             r"(?:\b(?:sudo\s+)?(?:/(?:usr/)?bin/)?(?<![\w.])(?:sh|bash|zsh|dash)\s+(?:\./|/)?"
-            r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:\./|/)?)"
-            r"(?P<name>" + "|".join(re.escape(n) for n in names) + r")\b"
+            r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:\./|/)?"
+            r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:source\s+|\.\s+)(?:\./|/)?)"
+            r"(?P<name>" + "|".join(re.escape(n) for n in names) + r")" + _EXECUTION_TARGET_END
         )
         for index, text in enumerate(texts):
             executed = {match.group("name") for match in execution_re.finditer(text)}
@@ -952,8 +958,8 @@ def correlate_cross_file_archive_extract_execute(files):
     archive extractions (tar -x, unzip — the archive stem directory, or
     the explicit -C/-d directory, via the same _extraction_roots helper
     the G41 rule uses), and the roots executed in that file (a shell
-    running a script under a root, or the script executed directly at a
-    command position); a root extracted in one file and executed under
+    running a script under a root, direct execution, or source/dot at
+    a command position); a root extracted in one file and executed under
     in a different file is one candidate pair. A candidate only: the
     same root name in two unrelated scripts is the documented
     false-positive cost, and a matching root is not the same archive —
@@ -1010,16 +1016,14 @@ def correlate_cross_file_archive_extract_execute(files):
         # execution, the same trap the G37 correlation avoids by
         # building its pattern from the downloaded-name union. Sharing
         # the matcher's shape also shares its semantics, including the
-        # recorded narrownesses (an execution under an absolute path
-        # with intermediate components before the root, and execution
-        # through sh -c / source / ".", are not covered) — one
-        # documented narrowness per shape, not two behaviours.
+        # exact root followed by a slash and the execution-target boundary.
         roots = sorted(roots_by, key=len, reverse=True)
         execution_re = re.compile(
             r"(?:\b(?:sudo\s+)?(?:/(?:usr/)?bin/)?(?<![\w.])(?:sh|bash|zsh|dash)\s+(?:\./|/)?"
-            r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:\./|/)?)"
+            r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:\./|/)?"
+            r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:source\s+|\.\s+)(?:\./|/)?)"
             r"(?P<root>" + "|".join(re.escape(root) for root in roots) + r")/"
-            r"[A-Za-z0-9_][A-Za-z0-9_.\-/]*\b"
+            r"[A-Za-z0-9_][A-Za-z0-9_.\-/]*" + _EXECUTION_TARGET_END
         )
         for index, text in enumerate(texts):
             executed = {match.group("root") for match in execution_re.finditer(text)}

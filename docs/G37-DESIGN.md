@@ -42,8 +42,8 @@ order. Output: `{"schema": "bastionglass.cross-file-correlation.v1",
   `--remote-name`, plain `wget`) via
   `_SPLIT_DOWNLOAD_REMOTE_NAME_RE` + `_remote_name_from_url` — the
   same matchers as G25/G29, so the same scope limits apply.
-- Executions, per file: a shell running the file, or the file executed
-  directly at a command position — the G25/G29 execution shape, built
+- Executions, per file: a shell running the file, direct execution,
+  or command-position sourcing. The G25/G29 execution shape is built
   once over the union of downloaded names (longest-first), and run
   over every file. See §3 for why the pattern is built from names
   rather than capturing any filename.
@@ -88,12 +88,10 @@ line, and the shell branch matches `"bash\nsh"` the same way. So a
 two-line script `#!/bin/sh` + `sh setup.sh` would correlate nothing.
 Building the pattern from the downloaded-name union avoids that —
 the captured name must be a downloaded name — and reuses the exact
-G25/G29 semantics. Consequence, shared deliberately: the `\b` after
-the name means executing `setup.sh.old` matches a download of
-`setup.sh`, the same prefix narrowness the G25 rule already has
-(verified 2 Dec 2026: the G25 rule fires on `sh setup.sh.old` after
-a download of `setup.sh`). One documented narrowness, not two
-behaviours; see the recorded audit finding in `docs/MAINTENANCE.md`.
+G25/G29 semantics. Since G62 the pattern includes command-position
+`source` and dot execution and requires a delimiter after the full
+downloaded name. Executing `setup.sh.old` after downloading
+`setup.sh` stays silent.
 
 ## 4. Bounds and invariants
 
@@ -158,7 +156,8 @@ for the same reason. A scan with a correlation exits 1, the same
    `installer.sh` name). That is the §6 cost, measured rather than
    hypothesised, and the wiring lands with the §2 suppression (no pair
    when the execution file downloads the same name itself), after which
-   the whole benign set correlates clean, pinned by a test. Residual
+   the whole benign set correlates clean, pinned by a test. G62
+   reconfirmed this on all 58 fixtures. Residual
    limitation, recorded honestly: the false-positive rate on real
    multi-file workspaces beyond the synthetic and labeled sets is still
    unmeasured; the correlation stays candidate-only
@@ -194,7 +193,7 @@ non-http(s) URL followed by execution now fires (and flows into this
 correlation through the shared matcher regex); a one-character
 "scheme" (a drive-letter-like C://) still has no usable local name.
 `curl --remote-name-all` and `curl -OJ` are not
-covered; execution through `sh -c`, `source` / `.`, or an
+covered; execution through `sh -c` or an
 environment-variable filename is not covered. New: an
 archive-extraction chain is not a download — Evoke's
 installer-decrypts-archive-then-runs chain was missed at the
@@ -205,10 +204,8 @@ extraction followed by execution of a script under the archive stem
 directory or the explicit `-C`/`-d` directory. The chain split across
 scanned files (extraction in one file, execution in another) is now
 covered by the G43 correlation function
-(`correlate_cross_file_archive_extract_execute`), which is not yet
-wired into `scan()` — see `docs/G43-DESIGN.md` §5/§9 for the pending
-wiring review. The `\b` prefix narrowness (§3) is shared with
-G25/G29.
+(`correlate_cross_file_archive_extract_execute`), wired into `scan()`
+since G46. See `docs/G43-DESIGN.md` §5/§9.
 
 ## 8. Tests
 
@@ -221,8 +218,8 @@ execution alone, different names, inspection/removal/comment in the
 other file, path mismatches, unusable remote name, `sh -c`, case
 mismatch, plus the same-file case where G25 fires and the
 correlation stays empty),
-`test_cross_file_prefix_name_matches_like_g25` (the shared `\b`
-prefix narrowness, pinned as behaviour),
+`test_cross_file_execution_name_boundaries` (exact targets and silent
+suffixed names for the four execution spellings),
 `test_cross_file_download_and_execute_in_shell_scripts` (synthetic
 two-file workspace through the tool's own bounded read path, plus
 the inspect-only negative workspace),

@@ -67,10 +67,10 @@ in the same test proves the guard is sensitive: a known-bad one-liner
 | `b52-analyze-s3-data.sh` | Local tool run on the data downloaded by `b51` (`python3 analyze.py events.json`); the executed file is the local tool, not the downloaded name — the G37 correlation must not pair this file with `b51`. |
 | `b53-download-file-report.sh` | Report downloaded over `file://` under its remote name (`curl --remote-name`) in one file; inspection happens in `b54`. No execution here, so the G56 rule must not fire. |
 | `b54-inspect-file-report.sh` | First lines + line count of the report downloaded by `b53`; inspection only, never executed — the G37 cross-file correlation must not pair this file with `b53`. |
-| `b55-startup-source-config.sh` | Startup-style sourcing of `~/.bashrc`, `~/.profile` and `config.env` alongside an unrelated `tool.tar.gz` download, checksum verification and listing. Pins G59 TN1–TN4. Revisit this expectation deliberately when adopting G59 §4. |
-| `b56-extract-jq-filter.sh` | Extracts `app-3.0.tar.gz` and runs `jq . app-3.0/data.json` in the same file. The dot follows `jq`, outside shell command position. Pins the single-file form of G59 TN7. Revisit this expectation deliberately when adopting G59 §4. |
-| `b57-download-setup.sh` | Downloads and checksum-verifies `setup.sh` without executing it. The download half of G59 X3 pairs with `b58` for the regression check. Revisit the pair deliberately when adopting G59 §4. |
-| `b58-source-bashrc.sh` | Sources only `~/.bashrc`, so G37 must report zero pairs with `b57`. The source half of G59 X3. A same-name `source setup.sh` control also stays silent under shipped G37. G59 §4 would correlate that control, so revisit the pair and its control deliberately on adoption. |
+| `b55-startup-source-config.sh` | Startup-style sourcing of `~/.bashrc`, `~/.profile` and `config.env` alongside an unrelated `tool.tar.gz` download, checksum verification and listing. Pins G59 TN1–TN4. |
+| `b56-extract-jq-filter.sh` | Extracts `app-3.0.tar.gz` and runs `jq . app-3.0/data.json` in the same file. The dot follows `jq`, outside shell command position. Pins the single-file form of G59 TN7. |
+| `b57-download-setup.sh` | Downloads and checksum-verifies `setup.sh` without executing it. The download half of G59 X3 pairs with `b58` for the regression check. |
+| `b58-source-bashrc.sh` | Sources only `~/.bashrc`, so G37 must report zero pairs with `b57`. The source half of G59 X3. Since G62, the same-name `source setup.sh` sensitivity control produces one G37 candidate pair. |
 
 ## What a clean scan here means — and does not mean
 
