@@ -279,8 +279,8 @@ class G11CompatMatrixTests(unittest.TestCase):
 
     def test_version_matches_milestone_tag(self):
         # Jakob's standing tag rule: the in-code VERSION follows the tag.
-        self.assertEqual(bg.VERSION, "0.1.41")
-        self.assertIn("v0.1.41", ROADMAP.read_text(encoding="utf-8"))
+        self.assertEqual(bg.VERSION, "0.1.42")
+        self.assertIn("v0.1.42", ROADMAP.read_text(encoding="utf-8"))
         self.assertIn("v0.1.19", CHANGELOG.read_text(encoding="utf-8"))
         tracker = MILESTONES.read_text(encoding="utf-8")
         g11 = [line for line in tracker.splitlines() if "G11 —" in line]

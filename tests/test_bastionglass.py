@@ -1532,6 +1532,126 @@ class Suite(unittest.TestCase):
                                 "--file", "fetch.sh", "--file", "inspect.sh"])
             self.assertEqual(code, 0)
 
+    def test_scan_reports_cross_file_archive_correlation(self):
+        # G46: the archive correlation is wired into scan reports as a
+        # top-level key. An extraction in one scanned file and an
+        # execution under the extracted tree in another is reported with
+        # manifest file indices; the report never echoes root names or
+        # filenames.
+        (self.project / "extract.sh").write_text(
+            "#!/bin/sh\ntar -xzf tool-1.2.3.tar.gz\n")
+        (self.project / "run.sh").write_text("#!/bin/sh\nsh tool-1.2.3/install.sh\n")
+        report = self.scan(["extract.sh", "run.sh"])
+        self.assertTrue(report["complete"])
+        block = report["cross_file_archive_correlations"]
+        self.assertEqual(block["schema"], "bastionglass.cross-file-archive-correlation.v1")
+        self.assertEqual(block["status"], "correlated")
+        self.assertFalse(block["partial"])
+        self.assertEqual(block["files_correlated"], [0, 1])
+        self.assertFalse(block["correlations_capped"])
+        self.assertEqual(block["security_verdict"], "not_provided")
+        self.assertEqual(block["correlations"],
+                         [{"extraction_file_index": 0, "execution_file_index": 1,
+                           "pairs": 1, "classification": "candidate_requires_review"}])
+        self.assertNotIn("tool-1.2.3", json.dumps(report))
+        self.assertNotIn("extract.sh", json.dumps(report))
+
+    def test_scan_cross_file_archive_correlation_negatives(self):
+        # An extraction followed only by inspection in the other file,
+        # and an extraction-and-execution inside one file (the G41
+        # rule's shape), produce no cross-file archive correlation in a
+        # real scan.
+        (self.project / "extract.sh").write_text(
+            "#!/bin/sh\ntar -xzf tool-1.2.3.tar.gz\n")
+        (self.project / "inspect.sh").write_text("#!/bin/sh\nsha256sum tool-1.2.3/install.sh\n")
+        report = self.scan(["extract.sh", "inspect.sh"])
+        self.assertEqual(report["cross_file_archive_correlations"]["status"], "correlated")
+        self.assertEqual(report["cross_file_archive_correlations"]["correlations"], [])
+        self.assertEqual(report["cross_file_archive_correlations"]["files_correlated"], [0, 1])
+        (self.project / "both.sh").write_text(
+            "#!/bin/sh\ntar -xzf tool-1.2.3.tar.gz\nsh tool-1.2.3/install.sh\n")
+        report = self.scan(["both.sh"])
+        self.assertEqual(report["cross_file_archive_correlations"]["correlations"], [])
+        self.assertEqual([f["rule_id"] for f in report["files"][0]["findings"]],
+                         ["code.archive_extract_and_execute_candidate"])
+
+    def test_scan_cross_file_archive_correlation_partial_scan_remaps_indices(self):
+        # A file the scan cannot inspect is excluded, and the block says
+        # so: correlations carry manifest indices, not positions in the
+        # correlated subset.
+        (self.project / "extract.sh").write_text(
+            "#!/bin/sh\ntar -xzf tool-1.2.3.tar.gz\n")
+        (self.project / "bad.sh").write_bytes(b"\xff")
+        (self.project / "run.sh").write_text("#!/bin/sh\nsh tool-1.2.3/install.sh\n")
+        report = self.scan(["extract.sh", "bad.sh", "run.sh"])
+        self.assertFalse(report["complete"])
+        self.assertEqual(report["files"][1]["reason"], "unsupported_encoding")
+        block = report["cross_file_archive_correlations"]
+        self.assertEqual(block["status"], "correlated")
+        self.assertTrue(block["partial"])
+        self.assertEqual(block["files_correlated"], [0, 2])
+        self.assertEqual(block["correlations"],
+                         [{"extraction_file_index": 0, "execution_file_index": 2,
+                           "pairs": 1, "classification": "candidate_requires_review"}])
+
+    def test_scan_cross_file_archive_correlation_all_unreadable(self):
+        # Nothing inspected means nothing correlated: the block reports
+        # not_correlated with the fixed reason instead of failing the scan.
+        (self.project / "bad.sh").write_bytes(b"\xff")
+        report = self.scan(["bad.sh"])
+        self.assertFalse(report["complete"])
+        block = report["cross_file_archive_correlations"]
+        self.assertEqual(block["status"], "not_correlated")
+        self.assertEqual(block["reason"], "invalid_correlation")
+        self.assertEqual(block["correlations"], [])
+        self.assertEqual(block["files_correlated"], [])
+        self.assertTrue(block["partial"])
+
+    def test_scan_cross_file_archive_correlation_root_cap_rejected(self):
+        # More than MAX_CORRELATION_NAMES distinct extraction roots: the
+        # correlation refuses instead of correlating, and the scan still
+        # completes with its per-file observations intact.
+        files = []
+        for index in range(128):
+            name = f"extract{index}.sh"
+            lines = "".join(
+                f"tar -xzf tool{index}_{j}.tar.gz\n" for j in range(40))
+            (self.project / name).write_text(lines)
+            files.append(name)
+        report = self.scan(files)
+        self.assertTrue(report["complete"])
+        block = report["cross_file_archive_correlations"]
+        self.assertEqual(block["status"], "not_correlated")
+        self.assertEqual(block["reason"], "invalid_correlation")
+        self.assertEqual(block["correlations"], [])
+        self.assertFalse(block["partial"])
+
+    def test_cross_file_archive_correlation_affects_cli_exit_code(self):
+        # An archive correlation is a candidate requiring review, so the
+        # CLI exits 1 with one present and 0 without, on an otherwise
+        # clean runtime.
+        import io
+        from contextlib import redirect_stdout
+        (self.project / "extract.sh").write_text(
+            "#!/bin/sh\ntar -xzf tool-1.2.3.tar.gz\n")
+        (self.project / "run.sh").write_text("#!/bin/sh\nsh tool-1.2.3/install.sh\n")
+        (self.project / "inspect.sh").write_text("#!/bin/sh\nsha256sum tool-1.2.3/install.sh\n")
+        with patch.object(bg.sys, "version_info", (3, 12, 16)), \
+             patch.object(bg.sqlite3, "sqlite_version_info", (3, 54, 0)), \
+             patch.object(bg.ssl, "OPENSSL_VERSION", "OpenSSL 3.5.10"), \
+             patch.object(bg.expat, "version_info", (2, 11, 0)):
+            output = io.StringIO()
+            with redirect_stdout(output):
+                code = bg.main(["--workspace", str(self.workspace), "--project", "project",
+                                "--file", "extract.sh", "--file", "run.sh"])
+            self.assertEqual(code, 1)
+            self.assertEqual(len(json.loads(output.getvalue())["cross_file_archive_correlations"]["correlations"]), 1)
+            output = io.StringIO()
+            with redirect_stdout(output):
+                code = bg.main(["--workspace", str(self.workspace), "--project", "project",
+                                "--file", "extract.sh", "--file", "inspect.sh"])
+            self.assertEqual(code, 0)
+
     def test_missing_file_error_is_fixed_and_redacted(self):
         report = self.scan(["private-name.py"])
         self.assertFalse(report["complete"])
@@ -4353,6 +4473,18 @@ class BenignRegression(unittest.TestCase):
         # by the G25 rule on b04.
         report = bg.scan(str(self.workspace), "project", self.names)
         block = report["cross_file_correlations"]
+        self.assertEqual(block["status"], "correlated")
+        self.assertEqual(block["correlations"], [])
+        self.assertEqual(block["files_correlated"], list(range(33)))
+        self.assertFalse(block["partial"])
+
+    def test_whole_benign_set_produces_no_cross_file_archive_correlation(self):
+        # G46: the whole 33-file benign set taken as one workspace
+        # correlates clean through the wired scan path — the G44
+        # extract/inspect pairs and the b03 extraction stay
+        # non-correlations, as the function-level test already pins.
+        report = bg.scan(str(self.workspace), "project", self.names)
+        block = report["cross_file_archive_correlations"]
         self.assertEqual(block["status"], "correlated")
         self.assertEqual(block["correlations"], [])
         self.assertEqual(block["files_correlated"], list(range(33)))

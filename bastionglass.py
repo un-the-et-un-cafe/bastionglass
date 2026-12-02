@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.41"
+VERSION = "0.1.42"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -934,9 +934,9 @@ def correlate_cross_file_archive_extract_execute(files):
     the correlation never compares bytes or hashes, never reads a file,
     makes no network call and spawns no subprocess. It is a pure
     function over caller-supplied bytes (one entry per scanned file, in
-    manifest order); it is NOT wired into scan() — the G37 design §9
-    review gate applies here too, and the wiring decision is queued
-    (G40-style review). A pair is reported only when the execution
+    manifest order); it is wired into scan() since G46 (the G40-style
+    wiring review in docs/G43-DESIGN.md §5/§9) as the top-level
+    `cross_file_archive_correlations` key, always present. A pair is reported only when the execution
     file does not itself extract the same root: that execution is
     already covered by the G41 rule on that file, so the correlation
     only reports pairs the rules miss (the suppression the G40 wiring
@@ -1148,21 +1148,27 @@ def runtime_observation() -> dict:
     return {"python": ".".join(map(str, python)), "expat": ".".join(map(str, expat_version)), "openssl": openssl["observed_version"], "sqlite": sqlite["observed_version"], "advisories": advisories}
 
 
-def _correlate_scanned_files(observed, complete):
-    """Cross-file correlation block for a scan report (G40).
+def _correlate_scanned_files(observed, complete, correlate, schema, source_key):
+    """Cross-file correlation block for a scan report (G40, G46).
 
     `observed` is a list of (manifest file index, raw bytes) for the files
-    inspect_source accepted. Indices in the returned correlations are
-    manifest indices, not positions in `observed`: a file the scan could
-    not read is excluded and the block says so (`partial: True`,
-    `files_correlated` listing only the correlated indices), instead of
-    silently correlating over a subset. A correlation failure (for
-    example more than MAX_CORRELATION_NAMES distinct downloaded names)
-    never fails the scan: the block reports `status: "not_correlated"`
-    with the fixed reason code and empty correlations.
+    inspect_source accepted. `correlate` is one of the two pure
+    correlation functions, `schema` its versioned schema string, and
+    `source_key` the correlation entry's source-file index key
+    ("download_file_index" for the G37 correlation,
+    "extraction_file_index" for the G43 one). Indices in the returned
+    correlations are manifest indices, not positions in `observed`: a
+    file the scan could not read is excluded and the block says so
+    (`partial: True`, `files_correlated` listing only the correlated
+    indices), instead of silently correlating over a subset. A
+    correlation failure (for example more than MAX_CORRELATION_NAMES
+    distinct names or roots) never fails the scan: the block reports
+    `status: "not_correlated"` with the fixed reason code and empty
+    correlations. The two correlations run independently over the same
+    observed bytes, so one refusing never hides the other's result.
     """
     included = [index for index, _ in observed]
-    block = {"schema": "bastionglass.cross-file-correlation.v1",
+    block = {"schema": schema,
              "files_correlated": included, "partial": not complete,
              "security_verdict": "not_provided"}
     if not observed:
@@ -1170,14 +1176,14 @@ def _correlate_scanned_files(observed, complete):
                       "correlations": [], "correlations_capped": False})
         return block
     try:
-        result = correlate_cross_file_download_execute([raw for _, raw in observed])
+        result = correlate([raw for _, raw in observed])
     except BoundaryError as error:
         block.update({"status": "not_correlated", "reason": str(error),
                       "correlations": [], "correlations_capped": False})
         return block
     remap = {position: index for position, index in enumerate(included)}
     correlations = [
-        {"download_file_index": remap[item["download_file_index"]],
+        {source_key: remap[item[source_key]],
          "execution_file_index": remap[item["execution_file_index"]],
          "pairs": item["pairs"],
          "classification": item["classification"]}
@@ -1209,7 +1215,12 @@ def scan(workspace: str, project: str, files: list[str]) -> dict:
             report["files"].append(result)
     report["bytes_read"] = accounting[0]
     report["candidate_findings"] = sum(len(item.get("findings", [])) for item in report["files"])
-    report["cross_file_correlations"] = _correlate_scanned_files(observed, report["complete"])
+    report["cross_file_correlations"] = _correlate_scanned_files(
+        observed, report["complete"], correlate_cross_file_download_execute,
+        "bastionglass.cross-file-correlation.v1", "download_file_index")
+    report["cross_file_archive_correlations"] = _correlate_scanned_files(
+        observed, report["complete"], correlate_cross_file_archive_extract_execute,
+        "bastionglass.cross-file-archive-correlation.v1", "extraction_file_index")
     return report
 
 
@@ -1695,7 +1706,7 @@ def main(argv=None) -> int:
         return 2
     print(json.dumps(report, indent=2, sort_keys=True))
     runtime_review = any(item["status"] == "patch_status_review_required" or item.get("snapshot_freshness") == "advisory_snapshot_stale" for item in report["runtime"]["advisories"])
-    return 0 if report["complete"] and not report["candidate_findings"] and not report["cross_file_correlations"]["correlations"] and not runtime_review else 1
+    return 0 if report["complete"] and not report["candidate_findings"] and not report["cross_file_correlations"]["correlations"] and not report["cross_file_archive_correlations"]["correlations"] and not runtime_review else 1
 
 
 if __name__ == "__main__":

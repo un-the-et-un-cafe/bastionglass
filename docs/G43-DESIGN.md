@@ -1,7 +1,7 @@
 # G43 design — Cross-file archive-extraction observation
 
-Status: design + reference implementation, 2 Dec 2026; **not wired into
-`scan()`** — see §5 for the pending review gate. The function
+Status: design + reference implementation, 2 Dec 2026; **wired into
+`scan()` since G46** — see §5 for the review decisions. The function
 `correlate_cross_file_archive_extract_execute` in `bastionglass.py`
 implements this design. It mirrors the G37 cross-file download-and-execute
 correlation, which was wired into `scan()` in G40.
@@ -138,39 +138,69 @@ see the recorded audit findings in `docs/MAINTENANCE.md`.
   in the manifest, and never claims the executed script came from the
   extracted archive. Candidate only.
 
-## 5. Wiring decision (pending — G40-style review gate, not yet held)
+## 5. Wiring decision (decided in G46, 2 Dec 2026 — wired)
 
-The review is queued, not decided: the function stays unwired until a
-G40-style review passes. The pending review decides the same four
-questions the G40 review decided for the G37 correlation:
+The review decided **wire it**, as its own top-level
+`cross_file_archive_correlations` key on the `bastionglass.scan.v1`
+report, always present — not a separate CLI flag, and not folded into
+the G37 `cross_file_correlations` block. The two correlations measure
+different pairs with different entry keys (`extraction_file_index` vs
+`download_file_index`) and different rejection triggers (4096 distinct
+extraction roots vs 4096 distinct downloaded names), so one block
+would force a shared `status`/`reason` across two independent
+computations — a download-name cap rejection would hide or confuse the
+archive result, and vice versa. The corpus evaluator already reports
+them under separate keys (`correlation` vs `archive_correlation`) for
+the same reason. The correlation keeps its own versioned schema
+(`bastionglass.cross-file-archive-correlation.v1`); `files[]` and
+`candidate_findings` are untouched — correlations are not rule
+findings. A scan with an archive correlation exits 1, the same "needs
+review" meaning as a scan with a candidate finding. The two blocks run
+independently over the same observed bytes, so one refusing never
+hides the other's result. A flag would leave the default scan blind to
+the evasion the tool now measures; the field direction in the
+pre-install-gate write-ups treats multi-file analysis as the default
+scan surface.
 
-1. Report schema: a top-level key on the `bastionglass.scan.v1` report
-   (the G37 correlation uses `cross_file_correlations`; whether the
-   archive correlation joins that block or gets its own key is for the
-   review — the two correlations share a schema version family but
-   measure different pairs), always present or flag-gated.
+1. Report schema: its own top-level `cross_file_archive_correlations`
+   key on the `bastionglass.scan.v1` report, always present. It
+   carries the function's own fields (`schema`, `correlations`,
+   `correlations_capped`, `security_verdict`) plus scan-level coverage
+   fields: `status` (`correlated` — the correlation ran — or
+   `not_correlated`, with the fixed `reason` code), `files_correlated`
+   (the manifest indices whose bytes were correlated) and `partial`
+   (true when any manifest file was not scanned).
 2. Text retention: `scan()` retains the raw bytes it already read (at
    most 4 MiB total, bounded by the existing `read_source` accounting)
    for the duration of the run only, passes them to the correlation
    function, and discards them after the report is built. No new reads,
    no files written, no retention beyond the run.
-3. False-positive measurement: the measurement leg is complete
-   on labeled data — the G44 benign multi-file fixtures (archive
-   extractions followed by inspection only, in another file) pass since
-   2 Dec 2026 (v0.1.40): three pairs, zero correlations in either
-   manifest order, each with a sensitivity control — and corpus v14
-   (G45) measures the shape since 2 Dec 2026 (v0.1.41): fifteen labeled
-   multi-file entries, TP 7/TN 8, precision/recall 1.0 — and on a real
-   workspace: the repo's own 33-file benign set correlates clean (b03 extracts `tool-1.2.3.tar.gz` but
-   executes nothing; b22/b23 are download/list only; the three G44
-   pairs extract in one file and inspect only in another), pinned by a
-   test in this run. The wiring review additionally measures the
-   correlation on a real multi-file workspace the way G40 did for the
-   G37 correlation, and records the result rather than hypothesising it.
-4. Partial-scan semantics: the correlation runs over the successfully
-   inspected files only, indices are remapped to manifest indices, and
-   the block declares the coverage — decided by the review, not assumed
-   here.
+3. False-positive measurement: the measurement leg is complete on
+   labeled data (G44 benign multi-file fixtures pass in both manifest
+   orders with sensitivity controls; G45 corpus v14 measures 15 labeled
+   pairs at precision/recall 1.0). This review additionally measured
+   the correlation through the wired scan path on a real multi-file
+   workspace — the repo's own 33-file benign set — and it correlates
+   clean: zero archive correlations (b03 extracts `tool-1.2.3.tar.gz`
+   but executes nothing; the three G44 pairs extract in one file and
+   inspect only in another), pinned by a scan-level test. Unlike G40,
+   no semantic refinement was needed: the G40 suppression was adopted
+   from the start, so the benign set was already clean at function
+   level and stayed clean through the wired path. Residual limitation,
+   recorded honestly: the false-positive rate on real multi-file
+   workspaces beyond the synthetic and labeled sets is still
+   unmeasured; the correlation stays candidate-only
+   (`candidate_requires_review`), so a false positive costs a review,
+   never a block.
+4. Partial-scan semantics (decided by this review, in addition to the
+   three §5 questions as written): the correlation runs over the
+   successfully inspected files only, indices are remapped to manifest
+   indices, and the block declares the coverage (`files_correlated`,
+   `partial: true`). If the correlation function rejects (for example
+   more than 4096 distinct extraction roots) or no file was inspected,
+   the block reports `status: "not_correlated"` with the fixed reason
+   code and empty correlations — a correlation failure never fails the
+   scan, and a subset is never silently correlated.
 
 ## 6. False-positive cost
 
@@ -195,10 +225,10 @@ intermediate components before the root (`/home/user/tool/install.sh`
 after `tar -xzf tool.tar.gz`) is not covered; a `tar`/`unzip` reached
 through `xargs`/`time` or inside a quoted subshell is not seen (no
 command-position prefix); execution through `sh -c`, `source` / `.`
-is not covered. New: the correlation is not wired into `scan()` — real
-scans report nothing new until the §5 review passes — and the
-correlation's precision/recall is measured since corpus v14 (G45):
-TP 7, TN 8, precision/recall 1.0 on the labeled multi-file entries.
+is not covered. New: the correlation is wired into `scan()` since G46
+(see §5), and the correlation's precision/recall is measured since
+corpus v14 (G45): TP 7, TN 8, precision/recall 1.0 on the labeled
+multi-file entries.
 The G37 correlation covers the download half only; this correlation
 covers the archive half only; a chain that splits download, extraction
 and execution across three files is covered by the two correlations
@@ -238,11 +268,13 @@ and multi-source case),
 `test_whole_benign_set_produces_no_cross_file_archive_correlation`
 (the repo's own 33-file benign set as one workspace correlates clean).
 
-## 9. Review gate
+## 9. Review gate (passed in G46, 2 Dec 2026)
 
-Before wiring into `scan()`: a reviewer confirms the §5 decisions,
-the G44 benign multi-file fixtures pass (done 2 Dec 2026, v0.1.40),
-corpus v14 (G45) measures the shape (done 2 Dec 2026, v0.1.41), and the threat-model "Source →
-findings" row is updated from "correlated by a function not yet wired
-into scan reports" to the wired behaviour. A failed gate blocks the
-wiring, not honest reporting of the limitation.
+The reviewer confirmed the §5 decisions, the G44 benign multi-file
+fixtures pass (done 2 Dec 2026, v0.1.40), corpus v14 (G45) measures
+the shape (done 2 Dec 2026, v0.1.41), the wired scan path was measured
+on the repo's own 33-file benign set (zero archive correlations,
+pinned by a scan-level test), and the threat-model "Source →
+findings" row and data-flow paragraph are updated to the wired
+behaviour. A failed gate would have blocked the wiring, not honest
+reporting of the limitation.
