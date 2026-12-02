@@ -1041,6 +1041,156 @@ class Suite(unittest.TestCase):
         self.assertEqual(len(result["correlations"]), bg.MAX_CORRELATIONS)
         self.assertTrue(result["correlations_capped"])
 
+    def test_cross_file_suppressed_when_execution_file_downloads_name(self):
+        # G40: a file that downloads the name itself and then runs it is
+        # already covered by the G25/G29 rules on that file — the
+        # correlation only reports pairs the rules miss. Without the
+        # suppression the repo's own benign set correlated once (b26 -> b04
+        # on a shared "installer.sh" name, although b04's execution is its
+        # own same-file download-and-execute).
+        files = [b"curl -O https://example.invalid/installer.sh\n",
+                 b"curl -O https://example.invalid/installer.sh\nsh installer.sh\n"]
+        self.assertEqual(
+            bg.correlate_cross_file_download_execute(files)["correlations"], [])
+        # Sensitivity control: the same download with an execution file
+        # that does not download the name itself still correlates.
+        files = [b"curl -O https://example.invalid/installer.sh\n",
+                 b"sh installer.sh\n"]
+        self.assertEqual(
+            [{key: item[key] for key in ("download_file_index", "execution_file_index", "pairs")}
+             for item in bg.correlate_cross_file_download_execute(files)["correlations"]],
+            [{"download_file_index": 0, "execution_file_index": 1, "pairs": 1}])
+        # A third file that only executes still correlates with each
+        # downloading file, even though the second file downloads and runs
+        # the name itself (its execution is the G25 shape, not a
+        # correlation, but the third file's execution is unexplained).
+        files = [b"curl -O https://example.invalid/installer.sh\n",
+                 b"curl -O https://example.invalid/installer.sh\nsh installer.sh\n",
+                 b"sh installer.sh\n"]
+        self.assertEqual(
+            [{key: item[key] for key in ("download_file_index", "execution_file_index", "pairs")}
+             for item in bg.correlate_cross_file_download_execute(files)["correlations"]],
+            [{"download_file_index": 0, "execution_file_index": 2, "pairs": 1},
+             {"download_file_index": 1, "execution_file_index": 2, "pairs": 1}])
+
+    def test_scan_reports_cross_file_correlation(self):
+        # G40: the correlation is wired into scan reports as a top-level
+        # key. A download in one scanned file and the execution in
+        # another is reported with manifest file indices; the report
+        # never echoes filenames or matching text.
+        (self.project / "fetch.sh").write_text(
+            "#!/bin/sh\ncurl -sSL -o setup.sh https://example.invalid/setup.sh\n")
+        (self.project / "run.sh").write_text("#!/bin/sh\nsh setup.sh\n")
+        report = self.scan(["fetch.sh", "run.sh"])
+        self.assertTrue(report["complete"])
+        block = report["cross_file_correlations"]
+        self.assertEqual(block["schema"], "bastionglass.cross-file-correlation.v1")
+        self.assertEqual(block["status"], "correlated")
+        self.assertFalse(block["partial"])
+        self.assertEqual(block["files_correlated"], [0, 1])
+        self.assertFalse(block["correlations_capped"])
+        self.assertEqual(block["security_verdict"], "not_provided")
+        self.assertEqual(block["correlations"],
+                         [{"download_file_index": 0, "execution_file_index": 1,
+                           "pairs": 1, "classification": "candidate_requires_review"}])
+        self.assertNotIn("setup.sh", json.dumps(report))
+        self.assertNotIn("fetch.sh", json.dumps(report))
+
+    def test_scan_cross_file_correlation_negatives(self):
+        # A download followed only by inspection in the other file, and
+        # a download-and-execution inside one file (the G25 rule's shape),
+        # produce no cross-file correlation in a real scan.
+        (self.project / "fetch.sh").write_text(
+            "#!/bin/sh\ncurl -sSL -o setup.sh https://example.invalid/setup.sh\n")
+        (self.project / "inspect.sh").write_text("#!/bin/sh\nsha256sum setup.sh\n")
+        report = self.scan(["fetch.sh", "inspect.sh"])
+        self.assertEqual(report["cross_file_correlations"]["status"], "correlated")
+        self.assertEqual(report["cross_file_correlations"]["correlations"], [])
+        self.assertEqual(report["cross_file_correlations"]["files_correlated"], [0, 1])
+        (self.project / "both.sh").write_text(
+            "#!/bin/sh\ncurl -sSL -o setup.sh https://example.invalid/setup.sh\nsh setup.sh\n")
+        report = self.scan(["both.sh"])
+        self.assertEqual(report["cross_file_correlations"]["correlations"], [])
+        self.assertEqual([f["rule_id"] for f in report["files"][0]["findings"]],
+                         ["code.split_download_and_execute_candidate"])
+
+    def test_scan_cross_file_correlation_partial_scan_remaps_indices(self):
+        # A file the scan cannot inspect is excluded, and the block says
+        # so: correlations carry manifest indices, not positions in the
+        # correlated subset.
+        (self.project / "fetch.sh").write_text(
+            "#!/bin/sh\ncurl -sSL -o setup.sh https://example.invalid/setup.sh\n")
+        (self.project / "bad.sh").write_bytes(b"\xff")
+        (self.project / "run.sh").write_text("#!/bin/sh\nsh setup.sh\n")
+        report = self.scan(["fetch.sh", "bad.sh", "run.sh"])
+        self.assertFalse(report["complete"])
+        self.assertEqual(report["files"][1]["reason"], "unsupported_encoding")
+        block = report["cross_file_correlations"]
+        self.assertEqual(block["status"], "correlated")
+        self.assertTrue(block["partial"])
+        self.assertEqual(block["files_correlated"], [0, 2])
+        self.assertEqual(block["correlations"],
+                         [{"download_file_index": 0, "execution_file_index": 2,
+                           "pairs": 1, "classification": "candidate_requires_review"}])
+
+    def test_scan_cross_file_correlation_all_unreadable(self):
+        # Nothing inspected means nothing correlated: the block reports
+        # not_correlated with the fixed reason instead of failing the scan.
+        (self.project / "bad.sh").write_bytes(b"\xff")
+        report = self.scan(["bad.sh"])
+        self.assertFalse(report["complete"])
+        block = report["cross_file_correlations"]
+        self.assertEqual(block["status"], "not_correlated")
+        self.assertEqual(block["reason"], "invalid_correlation")
+        self.assertEqual(block["correlations"], [])
+        self.assertEqual(block["files_correlated"], [])
+        self.assertTrue(block["partial"])
+
+    def test_scan_cross_file_correlation_name_cap_rejected(self):
+        # More than MAX_CORRELATION_NAMES distinct downloaded names: the
+        # correlation refuses instead of correlating, and the scan still
+        # completes with its per-file observations intact.
+        files = []
+        for index in range(128):
+            name = f"fetch{index}.sh"
+            lines = "".join(
+                f"curl -o tool{index}_{j}.sh https://example.invalid/tool{index}_{j}.sh\n"
+                for j in range(40))
+            (self.project / name).write_text(lines)
+            files.append(name)
+        report = self.scan(files)
+        self.assertTrue(report["complete"])
+        block = report["cross_file_correlations"]
+        self.assertEqual(block["status"], "not_correlated")
+        self.assertEqual(block["reason"], "invalid_correlation")
+        self.assertEqual(block["correlations"], [])
+        self.assertFalse(block["partial"])
+
+    def test_cross_file_correlation_affects_cli_exit_code(self):
+        # A correlation is a candidate requiring review, so the CLI exits
+        # 1 with one present and 0 without, on an otherwise clean runtime.
+        import io
+        from contextlib import redirect_stdout
+        (self.project / "fetch.sh").write_text(
+            "#!/bin/sh\ncurl -sSL -o setup.sh https://example.invalid/setup.sh\n")
+        (self.project / "run.sh").write_text("#!/bin/sh\nsh setup.sh\n")
+        (self.project / "inspect.sh").write_text("#!/bin/sh\nsha256sum setup.sh\n")
+        with patch.object(bg.sys, "version_info", (3, 12, 16)), \
+             patch.object(bg.sqlite3, "sqlite_version_info", (3, 54, 0)), \
+             patch.object(bg.ssl, "OPENSSL_VERSION", "OpenSSL 3.5.10"), \
+             patch.object(bg.expat, "version_info", (2, 11, 0)):
+            output = io.StringIO()
+            with redirect_stdout(output):
+                code = bg.main(["--workspace", str(self.workspace), "--project", "project",
+                                "--file", "fetch.sh", "--file", "run.sh"])
+            self.assertEqual(code, 1)
+            self.assertEqual(len(json.loads(output.getvalue())["cross_file_correlations"]["correlations"]), 1)
+            output = io.StringIO()
+            with redirect_stdout(output):
+                code = bg.main(["--workspace", str(self.workspace), "--project", "project",
+                                "--file", "fetch.sh", "--file", "inspect.sh"])
+            self.assertEqual(code, 0)
+
     def test_missing_file_error_is_fixed_and_redacted(self):
         report = self.scan(["private-name.py"])
         self.assertFalse(report["complete"])
@@ -3407,6 +3557,20 @@ class BenignRegression(unittest.TestCase):
                                      ["code.split_download_and_execute_candidate"])
                 else:
                     self.assertEqual(item["findings"], [])
+
+    def test_whole_benign_set_produces_no_cross_file_correlation(self):
+        # G40: the three designed multi-file pairs are clean (G38), and
+        # so is the whole set taken as one workspace — before the
+        # same-file-download suppression the set correlated once (b26 ->
+        # b04 on a shared "installer.sh" name), although b04's execution
+        # is its own same-file download-and-execute and is already covered
+        # by the G25 rule on b04.
+        report = bg.scan(str(self.workspace), "project", self.names)
+        block = report["cross_file_correlations"]
+        self.assertEqual(block["status"], "correlated")
+        self.assertEqual(block["correlations"], [])
+        self.assertEqual(block["files_correlated"], list(range(27)))
+        self.assertFalse(block["partial"])
 
     def test_benign_set_is_nonempty_and_scannable(self):
         # Guards against a vacuous pass if the set is ever emptied, and

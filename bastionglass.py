@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.35"
+VERSION = "0.1.36"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -596,8 +596,12 @@ def correlate_cross_file_download_execute(files):
     file — the correlation never compares bytes or hashes, never reads a
     file, makes no network call and spawns no subprocess. It is a pure
     function over caller-supplied bytes (one entry per scanned file, in
-    manifest order); it is NOT wired into scan(), so it reports nothing
-    on real scans until a reviewed wiring lands (design §5). Correlations
+    manifest order); since G40 it is wired into scan(), which correlates
+    the files it inspected and reports the block under
+    `cross_file_correlations` (design §5). A pair is reported only when
+    the execution file does not itself download the same name: that
+    execution is already covered by the G25/G29 rules on that file, so
+    the correlation only reports pairs the rules miss. Correlations
     carry file indices and a pair count only — no filenames or matching
     text are ever echoed, keeping the report redaction invariant.
     Distinct downloaded names are capped at MAX_CORRELATION_NAMES (4096);
@@ -654,6 +658,14 @@ def correlate_cross_file_download_execute(files):
         for index, text in enumerate(texts):
             executed = {match.group("name") for match in execution_re.finditer(text)}
             for name in executed:
+                # A file that downloads the name itself is already covered
+                # by the G25/G29 rules on that file: the correlation only
+                # reports pairs the rules miss (G40 wiring review — the
+                # whole benign set correlated once without this, b26 -> b04
+                # on a shared "installer.sh" name, although b04's execution
+                # is its own same-file download-and-execute).
+                if index in downloaded_by[name]:
+                    continue
                 for source in sorted(downloaded_by[name]):
                     if source != index:
                         pairs.setdefault((source, index), set()).add(name)
@@ -798,6 +810,45 @@ def runtime_observation() -> dict:
     return {"python": ".".join(map(str, python)), "expat": ".".join(map(str, expat_version)), "openssl": openssl["observed_version"], "sqlite": sqlite["observed_version"], "advisories": advisories}
 
 
+def _correlate_scanned_files(observed, complete):
+    """Cross-file correlation block for a scan report (G40).
+
+    `observed` is a list of (manifest file index, raw bytes) for the files
+    inspect_source accepted. Indices in the returned correlations are
+    manifest indices, not positions in `observed`: a file the scan could
+    not read is excluded and the block says so (`partial: True`,
+    `files_correlated` listing only the correlated indices), instead of
+    silently correlating over a subset. A correlation failure (for
+    example more than MAX_CORRELATION_NAMES distinct downloaded names)
+    never fails the scan: the block reports `status: "not_correlated"`
+    with the fixed reason code and empty correlations.
+    """
+    included = [index for index, _ in observed]
+    block = {"schema": "bastionglass.cross-file-correlation.v1",
+             "files_correlated": included, "partial": not complete,
+             "security_verdict": "not_provided"}
+    if not observed:
+        block.update({"status": "not_correlated", "reason": "invalid_correlation",
+                      "correlations": [], "correlations_capped": False})
+        return block
+    try:
+        result = correlate_cross_file_download_execute([raw for _, raw in observed])
+    except BoundaryError as error:
+        block.update({"status": "not_correlated", "reason": str(error),
+                      "correlations": [], "correlations_capped": False})
+        return block
+    remap = {position: index for position, index in enumerate(included)}
+    correlations = [
+        {"download_file_index": remap[item["download_file_index"]],
+         "execution_file_index": remap[item["execution_file_index"]],
+         "pairs": item["pairs"],
+         "classification": item["classification"]}
+        for item in result["correlations"]]
+    block.update({"status": "correlated", "correlations": correlations,
+                  "correlations_capped": result["correlations_capped"]})
+    return block
+
+
 def scan(workspace: str, project: str, files: list[str]) -> dict:
     if not isinstance(files, list) or not 1 <= len(files) <= MAX_FILES or any(not isinstance(name, str) for name in files) or len(set(files)) != len(files):
         reject("invalid_manifest")
@@ -806,18 +857,21 @@ def scan(workspace: str, project: str, files: list[str]) -> dict:
     report = {"schema": "bastionglass.scan.v1", "version": VERSION, "observed_at": datetime.now(timezone.utc).isoformat(), "scope": "explicit_project_file_manifest", "coverage": dict(COVERAGE), "runtime": runtime_observation(), "files": [], "complete": True, "security_verdict": "not_provided"}
     report["manifest_sha256"] = hashlib.sha256(json.dumps([project, files], separators=(",", ":")).encode()).hexdigest()
     accounting = [0]
+    observed = []
     with open_workspace(workspace) as workspace_fd, open_project(workspace_fd, project) as project_fd:
         for index, name in enumerate(files):
             try:
                 raw = read_source(project_fd, name, min(MAX_FILE_BYTES, MAX_TOTAL_BYTES - accounting[0]), accounting=accounting)
                 result = inspect_source(raw)
                 result.update({"file_index": index, "status": "observed"})
+                observed.append((index, raw))
             except BoundaryError as error:
                 result = {"file_index": index, "status": "not_scanned", "reason": str(error)}
                 report["complete"] = False
             report["files"].append(result)
     report["bytes_read"] = accounting[0]
     report["candidate_findings"] = sum(len(item.get("findings", [])) for item in report["files"])
+    report["cross_file_correlations"] = _correlate_scanned_files(observed, report["complete"])
     return report
 
 
@@ -1270,7 +1324,7 @@ def main(argv=None) -> int:
         return 2
     print(json.dumps(report, indent=2, sort_keys=True))
     runtime_review = any(item["status"] == "patch_status_review_required" or item.get("snapshot_freshness") == "advisory_snapshot_stale" for item in report["runtime"]["advisories"])
-    return 0 if report["complete"] and not report["candidate_findings"] and not runtime_review else 1
+    return 0 if report["complete"] and not report["candidate_findings"] and not report["cross_file_correlations"]["correlations"] and not runtime_review else 1
 
 
 if __name__ == "__main__":

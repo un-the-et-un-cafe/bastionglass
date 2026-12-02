@@ -1,10 +1,8 @@
 # G37 design — Cross-file split download-and-execute observation
 
-Status: design + reference implementation, 2 Dec 2026. The function
+Status: design + reference implementation, 2 Dec 2026; **wired into `scan()` since G40** (2 Dec 2026) — see §5 for the review decision. The function
 `correlate_cross_file_download_execute` in `bastionglass.py` implements
-this design. It is **not wired into `scan()`** — see §5 for the pending
-review decision. Tests exercise it only against synthetic multi-file
-workspaces until that review lands.
+this design.
 
 ## 1. Problem
 
@@ -57,6 +55,16 @@ order. Output: `{"schema": "bastionglass.cross-file-correlation.v1",
   `(download_file_index, execution_file_index)`.
 - Same-file pairs are not correlations: a download and execution in
   the same file is the G25/G29 shape, owned by those rules.
+- A pair is reported only when the execution file does not itself
+  download the same name (G40): that execution is already covered by
+  the G25/G29 rules on that file, so the correlation only reports pairs
+  the rules miss. Without this, the repo's own 27-file benign set
+  correlated once (b26 -> b04 on a shared `installer.sh` name, although
+  b04's execution is its own same-file download-and-execute) — the
+  documented §6 false-positive cost, measured on a real workspace
+  rather than hypothesised. A third file that only executes the name
+  still correlates with each downloading file, as in §2's multi-source
+  case.
 - No ordering across files: a file may execute what a later file
   downloads. File order in the manifest is not evidence of execution
   order.
@@ -113,28 +121,58 @@ behaviours; see the recorded audit finding in `docs/MAINTENANCE.md`.
   in the manifest, and never claims the executed file is the
   downloaded artifact. Candidate only.
 
-## 5. Wiring decision (pending review)
+## 5. Wiring decision (decided in G40, 2 Dec 2026 — wired)
 
-The function is **not wired into `scan()`**. Three things a review
-must decide first:
+The review decided **wire it**, as a top-level `cross_file_correlations`
+key on the `bastionglass.scan.v1` report, always present — not a separate
+CLI flag. The correlation is a property of the manifest as a whole, and
+a flag would leave the default scan blind to the evasion the tool now
+measures; the pre-install-gate direction in the field (dev.to pre-install
+gate, 30 Nov 2026; NVIDIA SkillSpector, Dec 2026) treats multi-file
+analysis as the default scan surface, not an opt-in. The correlation
+keeps its own versioned schema (`bastionglass.cross-file-correlation.v1`);
+`files[]` and `candidate_findings` are untouched — correlations are not
+rule findings, and the corpus evaluator keeps them under a separate key
+for the same reason. A scan with a correlation exits 1, the same
+"needs review" meaning as a scan with a candidate finding.
 
-1. Report schema: a new top-level `cross_file_correlations` key on
-   the `bastionglass.scan.v1` report, or a separate CLI flag
-   (`--correlate-cross-file`) that runs the correlation over the
-   scanned files.
-2. Text retention: `scan()` currently discards each file's decoded
-   text after `inspect_source`; correlating inside `scan()` means
-   retaining up to 4 MiB of decoded text for the run. That is the
-   same memory already held transiently during each read, but the
-   retention must be a reviewed decision, not an incidental one.
-3. False-positive measurement: the shared-filename cost (§6) must be
-   measured on real multi-file workspaces before the correlation
-   reports on real scans. G38 adds benign multi-file fixtures that
-   must not fire the correlation; corpus v12 is the place to
-   measure the new shape with dedicated fixtures.
-
-Until the review lands, the function is exercised only on synthetic
-multi-file workspaces in tests, and real scans report nothing new.
+1. Report schema: a top-level `cross_file_correlations` key on the
+   `bastionglass.scan.v1` report, always present. It carries the
+   function's own fields (`schema`, `correlations`,
+   `correlations_capped`, `security_verdict`) plus scan-level coverage
+   fields: `status` (`correlated` — the correlation ran — or
+   `not_correlated`, with the fixed `reason` code), `files_correlated`
+   (the manifest indices whose bytes were correlated) and `partial`
+   (true when any manifest file was not scanned).
+2. Text retention: `scan()` retains the raw bytes it already read (at
+   most 4 MiB total, bounded by the existing `read_source` accounting)
+   for the duration of the run only, passes them to the correlation
+   function, and discards them after the report is built. No new reads,
+   no files written, no retention beyond the run.
+3. False-positive measurement: the measurement leg is complete on
+   labeled data (G38 benign multi-file fixtures pass in both manifest
+   orders with sensitivity controls; G39 corpus v12 measures 15 labeled
+   pairs at precision/recall 1.0). This review additionally measured
+   the correlation on a real multi-file workspace — the repo's own
+   27-file benign set — and it fired once (b26 -> b04 on a shared
+   `installer.sh` name). That is the §6 cost, measured rather than
+   hypothesised, and the wiring lands with the §2 suppression (no pair
+   when the execution file downloads the same name itself), after which
+   the whole benign set correlates clean, pinned by a test. Residual
+   limitation, recorded honestly: the false-positive rate on real
+   multi-file workspaces beyond the synthetic and labeled sets is still
+   unmeasured; the correlation stays candidate-only
+   (`candidate_requires_review`), so a false positive costs a review,
+   never a block.
+4. Partial-scan semantics (decided by this review, in addition to the
+   three §5 questions as written): the correlation runs over the
+   successfully inspected files only, indices are remapped to manifest
+   indices, and the block declares the coverage (`files_correlated`,
+   `partial: true`). If the correlation function rejects (for example
+   more than 4096 distinct downloaded names) or no file was inspected,
+   the block reports `status: "not_correlated"` with the fixed reason
+   code and empty correlations — a correlation failure never fails the
+   scan, and a subset is never silently correlated.
 
 ## 6. False-positive cost
 
@@ -195,10 +233,11 @@ the G38 benign multi-file fixtures pass, and the threat-model
 not yet wired into scan reports" to the wired behaviour. A failed
 gate blocks the wiring, not honest reporting of the limitation.
 
-Status update (G39, 2 Dec 2026): the measurement leg is complete —
-the G38 benign multi-file fixtures pass (zero correlations in both
-manifest orders, with sensitivity controls) and corpus v12 measures
-the shape on 15 labeled multi-file entries (132/132 expectations
-match; correlation precision/recall 1.0 on TP 7 / TN 8). The wiring
-decision itself is the next milestone (G40); until it lands, the
-function stays unwired and real scans report nothing new.
+Status update (G40, 2 Dec 2026): the gate passed — the §5 decisions are
+recorded above (top-level key, always present; raw-byte retention bounded
+at 4 MiB for the run only; measurement leg complete on labeled data plus
+a real-workspace measurement on the repo's own benign set, with the §2
+suppression landing in the wiring; partial-scan semantics decided), the
+G38 fixtures pass, corpus v12 still evaluates 132/132 with the
+suppression in place, and the threat-model row now states the wired
+behaviour. The function is wired into `scan()` as of v0.1.36.
