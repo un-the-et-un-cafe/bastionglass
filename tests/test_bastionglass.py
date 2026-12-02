@@ -1683,13 +1683,13 @@ class Suite(unittest.TestCase):
              {"extraction_file_index": 1, "execution_file_index": 2, "pairs": 1}])
 
     def test_whole_benign_set_produces_no_cross_file_archive_correlation(self):
-        # G43: the repo's own 42-file benign set taken as one workspace
+        # G43: the repo's own 45-file benign set taken as one workspace
         # produces no archive-extraction correlation — b03 extracts
         # tool-1.2.3.tar.gz but executes nothing, and the multi-file
         # pairs (b22+b23, b24+b25, b26+b27, b28+b29, b30+b31, b32+b33,
         # b34+b35, b36+b37, b38+b39) inspect or run local tools only;
-        # the three G50 single-file shapes download and inspect only
-        # and extract nothing.
+        # the three G50 single-file shapes and the three G55 single-file
+        # shapes download and inspect only and extract nothing.
         # A future benign fixture that extracts in one file and runs a
         # script from the extracted tree in another must either stay out
         # of the clean set or be recorded as a deliberate exception,
@@ -1699,7 +1699,7 @@ class Suite(unittest.TestCase):
         # a scanned fixture (it quotes rule patterns in prose).
         names = sorted(p.name for p in benign_dir.iterdir()
                        if p.is_file() and p.suffix in (".sh", ".py"))
-        self.assertEqual(len(names), 42)
+        self.assertEqual(len(names), 45)
         raws = [(benign_dir / name).read_bytes() for name in names]
         result = bg.correlate_cross_file_archive_extract_execute(raws)
         self.assertEqual(result["correlations"], [])
@@ -5273,7 +5273,7 @@ class Corpus(unittest.TestCase):
 
 
 class BenignRegression(unittest.TestCase):
-    """Benign regression fixtures (G18; Phase 2 G34; Phase 3 G38; Phase 4 G44; Phase 5 G47; Phase 6 G50).
+    """Benign regression fixtures (G18; Phase 2 G34; Phase 3 G38; Phase 4 G44; Phase 5 G47; Phase 6 G50; Phase 7 G55).
 
     Realistic scripts that must scan clean — a false-positive guard for the
     growing rule set. The set is scanned through the real scan() path, so a
@@ -5298,10 +5298,10 @@ class BenignRegression(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_shipped_benign_fixtures_scan_clean(self):
-        self.assertEqual(len(self.names), 42)
+        self.assertEqual(len(self.names), 45)
         report = bg.scan(str(self.workspace), "project", self.names)
         self.assertTrue(report["complete"])
-        # Forty-one of the forty-two fixtures scan clean. The
+        # Forty-four of the forty-five fixtures scan clean. The
         # thirty-third, b04, is the
         # documented G9 scope limit the G25 rule closes: downloading an
         # installer to a file and then running that same file is now a
@@ -5332,11 +5332,11 @@ class BenignRegression(unittest.TestCase):
         block = report["cross_file_correlations"]
         self.assertEqual(block["status"], "correlated")
         self.assertEqual(block["correlations"], [])
-        self.assertEqual(block["files_correlated"], list(range(42)))
+        self.assertEqual(block["files_correlated"], list(range(45)))
         self.assertFalse(block["partial"])
 
     def test_whole_benign_set_produces_no_cross_file_archive_correlation(self):
-        # G46: the whole 42-file benign set taken as one workspace
+        # G46: the whole 45-file benign set taken as one workspace
         # correlates clean through the wired scan path — the G44
         # extract/inspect pairs, the G47 extract/local-tool pairs and
         # the b03 extraction stay non-correlations, as the function-level
@@ -5345,14 +5345,14 @@ class BenignRegression(unittest.TestCase):
         block = report["cross_file_archive_correlations"]
         self.assertEqual(block["status"], "correlated")
         self.assertEqual(block["correlations"], [])
-        self.assertEqual(block["files_correlated"], list(range(42)))
+        self.assertEqual(block["files_correlated"], list(range(45)))
         self.assertFalse(block["partial"])
 
     def test_benign_set_is_nonempty_and_scannable(self):
         # Guards against a vacuous pass if the set is ever emptied, and
         # against a fixture that the scan would reject instead of observe.
         self.assertTrue(self.benign_dir.is_dir())
-        self.assertEqual(len(self.names), 42)
+        self.assertEqual(len(self.names), 45)
         for name in self.names:
             raw = (self.benign_dir / name).read_bytes()
             self.assertLessEqual(len(raw), bg.MAX_FILE_BYTES)
@@ -5388,6 +5388,8 @@ class BenignRegression(unittest.TestCase):
         self.assertNotIn("src-2.0.tar.gz", data)
         self.assertNotIn("package.tar.gz", data)
         self.assertNotIn("report.pdf", data)
+        self.assertNotIn("sendMessage", data)
+        self.assertNotIn("getMe", data)
         self.assertNotIn(str(self.workspace), data)
 
     def test_benign_set_covers_each_named_shape(self):
@@ -5456,6 +5458,12 @@ class BenignRegression(unittest.TestCase):
         self.assertIn("/releases/sk-abcdefghij1234567890abcdef12/package.tar.gz", joined)
         self.assertIn("report-sk-abcdefghij1234567890abcdef12.pdf", joined)
         self.assertIn("api.telegram.org/botsk-abcdefghij1234567890abcdef12/sendMessage", joined)
+        # Phase 7 (G55) shapes: a benign id as a whole non-final path
+        # segment on a webhook host, the same shape on an unlisted host,
+        # and the real Telegram embedded form via wget.
+        self.assertIn("api.telegram.org/ghp_abcdefghij1234567890abcdefghij12/sendMessage", joined)
+        self.assertIn("hooks.example.invalid/sk-abcdefghij1234567890abcdef12/trigger", joined)
+        self.assertIn("bot123456789:AAEabcdefghij1234567890abcdefghijkl/getMe", joined)
 
     def test_benign_remote_name_downloads_scan_clean(self):
         # Phase 2 (G34): remote-name downloads that are only inspected
@@ -5662,6 +5670,33 @@ class BenignRegression(unittest.TestCase):
         self.assertEqual(report["cross_file_archive_correlations"]["correlations"], [])
         control = bg.inspect_source(
             b"curl https://example.invalid/sk-abcdefghij1234567890abcdef12\n")["findings"]
+        self.assertEqual([f["rule_id"] for f in control],
+                         ["code.credential_in_header_or_url_candidate"])
+
+    def test_benign_webhook_path_id_shapes_scan_clean(self):
+        # Phase 7 (G55): the three G53 swap shapes — a benign id as a
+        # whole non-final path segment on a webhook host, the same shape
+        # on an unlisted host, and the real Telegram embedded form via
+        # wget — scan clean through the real scan() path, and the whole
+        # set still produces no cross-file correlation with them in it
+        # (covered by the whole-set tests). The shapes pin the position
+        # rule's silence, so a future adoption of the G53 section 4
+        # allowlist design must update them deliberately rather than
+        # silently re-admitting them.
+        # Sensitivity control: the same token as the whole final segment
+        # still fires the G23 rule, so the guard cannot pass vacuously.
+        names = ["b43-notify-telegram-id.sh",
+                 "b44-post-webhook-id.sh",
+                 "b45-check-telegram-bot.sh"]
+        report = bg.scan(str(self.workspace), "project", names)
+        self.assertTrue(report["complete"])
+        self.assertEqual(report["candidate_findings"], 0)
+        for item in report["files"]:
+            self.assertEqual(item["findings"], [])
+        self.assertEqual(report["cross_file_correlations"]["correlations"], [])
+        self.assertEqual(report["cross_file_archive_correlations"]["correlations"], [])
+        control = bg.inspect_source(
+            b"curl https://example.invalid/ghp_abcdefghij1234567890abcdefghij12\n")["findings"]
         self.assertEqual([f["rule_id"] for f in control],
                          ["code.credential_in_header_or_url_candidate"])
 

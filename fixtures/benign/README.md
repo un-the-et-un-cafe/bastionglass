@@ -55,13 +55,16 @@ in the same test proves the guard is sensitive: a known-bad one-liner
 | `b40-download-release-token-path.sh` | Release archive downloaded from a URL carrying a token-shaped segment mid-path (`/releases/<token>/package.tar.gz`), then checksum-verified and listed — the token shape sits in a non-final path segment, so the G23 rule (position-aware since G48) must not fire; the archive is only listed, never executed. |
 | `b41-download-report-token-name.sh` | Report downloaded from a URL whose final segment embeds a token-shaped substring (`report-<token>.pdf`), then inspected (`file`, `wc -c`) — the token shape sits inside a longer segment, not as the whole segment, so the G23 rule (position-aware since G48) must not fire; the file is only inspected, never executed. |
 | `b42-notify-telegram-bot.sh` | Build notification posted through a webhook-style URL whose path embeds a token-shaped substring (`bot<token>/sendMessage`) — the token shape sits inside a longer segment, so the G23 rule (position-aware since G48) must not fire; the data payload carries only a variable reference and plain text, so the G21 rule must not fire either. The webhook path token is the pinned G48 recall cost — missed by design — recorded here as a benign shape. |
+| `b43-notify-telegram-id.sh` | Bot status check through the Telegram Bot API using a bot id carried as a whole non-final path segment on the webhook host (`api.telegram.org/<token>/sendMessage`) — the id sits in a non-final segment, so the G23 rule (position-aware since G48) must not fire; the data payload carries only a variable reference and plain text, so the G21 rule must not fire either. The G53 swap case 3 shape, pinned here so a future adoption of the G53 §4 allowlist design must update it deliberately rather than silently re-admitting it. |
+| `b44-post-webhook-id.sh` | Deployment event posted to a self-hosted webhook receiver whose URL carries a token-shaped id as a whole non-final segment (`hooks.example.invalid/<token>/trigger`) — the host is unlisted and the id sits in a non-final segment, so the G23 rule (position-aware since G48) must not fire; the data payload carries only plain text and a variable reference, so the G21 rule must not fire either. The G53 swap case 2/9 shape, pinned here so a future allowlist adoption must update it deliberately rather than silently re-admitting it. |
+| `b45-check-telegram-bot.sh` | Telegram bot identity check with wget, using the real Telegram form: the token is embedded in a segment (`bot<token>`) and a real Telegram token is `<digits>:<35 characters starting AA>` — a format none of the six token shapes covers — so the G23 rule must not fire on either ground. The G53 swap case 5 shape, pinned here so a future token-shape addition must update it deliberately rather than silently re-admitting it. The response is only printed, never executed, so the G25/G29 rules must not fire either. |
 
 ## What a clean scan here means — and does not mean
 
-Forty-one of the forty-two fixtures scan clean; `b04` fires exactly one rule by
+Forty-four of the forty-five fixtures scan clean; `b04` fires exactly one rule by
 design (see the table above) — that is the documented new scope of the
 G25 rule, not a false positive. A scan of this set is a check that the
-fifteen shipped rules behave as labeled on these forty-two realistic scripts;
+fifteen shipped rules behave as labeled on these forty-five realistic scripts;
 it is not a safety claim about any of the shapes. In particular,
 `b01`/`b02`/`b09` decode material whose content the scanner
 never inspects. The set guards against false positives; the labeled

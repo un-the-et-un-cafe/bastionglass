@@ -183,7 +183,7 @@ scan surface.
    so the archive correlation now measures TP 7 / TN 11 at
    precision/recall 1.0 on labeled data). This review additionally measured
    the correlation through the wired scan path on a real multi-file
-   workspace — the repo's own 42-file benign set — and it correlates
+   workspace — the repo's own 45-file benign set — and it correlates
    clean: zero archive correlations (b03 extracts `tool-1.2.3.tar.gz`
    but executes nothing; the three G44 pairs extract in one file and
    inspect only in another; the three G47 pairs extract in one file and
@@ -273,7 +273,7 @@ cap at 1,000 with the flag set),
 (the G40 suppression, adopted from the start, with sensitivity control
 and multi-source case),
 `test_whole_benign_set_produces_no_cross_file_archive_correlation`
-(the repo's own 42-file benign set as one workspace correlates clean),
+(the repo's own 45-file benign set as one workspace correlates clean),
 `test_benign_extract_app_data_local_tool_pair_does_not_correlate`
 (tar stem root + local data tools, both manifest orders, sensitivity
 control), `test_benign_extract_docs_local_tool_pair_does_not_correlate`
@@ -295,11 +295,16 @@ reporting of the limitation. The benign measurement leg was extended
 after the gate by G47 (2 Dec 2026, v0.1.43): three extract/local-tool
 pairs (tar stem root + data tools, unzip bundle + doc tools, explicit
 `-C` staging directory + `make -C` build check); the wired scan path
-now measures clean on the 42-file benign set. The benign measurement
+now measures clean on the 45-file benign set. The benign measurement
 leg was extended again by G50 (2 Dec 2026, v0.1.46): three single-file
 URL-token-position fixtures (a token-shaped segment mid-path, a token
 embedded in a filename, a webhook-style path token) that scan clean
-through the real `scan()` path. The labeled measurement
+through the real `scan()` path. The benign measurement
+leg was extended again by G55 (2 Dec 2026, v0.1.51): three single-file
+webhook-path-id fixtures (a benign id as a whole non-final path segment
+on a webhook host, the same shape on an unlisted host, the real Telegram
+embedded form via wget) that scan clean through the real `scan()` path.
+The labeled measurement
 leg was extended by G49 (2 Dec 2026, v0.1.45): corpus v15 adds those
 same three shapes as `no_correlation` archive entries (n78–n80), so
 the archive correlation measures TP 7 / TN 11 at precision/recall 1.0
