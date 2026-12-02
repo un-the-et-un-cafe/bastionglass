@@ -176,14 +176,15 @@ scan surface.
    function, and discards them after the report is built. No new reads,
    no files written, no retention beyond the run.
 3. False-positive measurement: the measurement leg is complete on
-   labeled data (G44 benign multi-file fixtures pass in both manifest
+   labeled data (G44/G47 benign multi-file fixtures pass in both manifest
    orders with sensitivity controls; G45 corpus v14 measures 15 labeled
    pairs at precision/recall 1.0). This review additionally measured
    the correlation through the wired scan path on a real multi-file
-   workspace — the repo's own 33-file benign set — and it correlates
+   workspace — the repo's own 39-file benign set — and it correlates
    clean: zero archive correlations (b03 extracts `tool-1.2.3.tar.gz`
    but executes nothing; the three G44 pairs extract in one file and
-   inspect only in another), pinned by a scan-level test. Unlike G40,
+   inspect only in another; the three G47 pairs extract in one file and
+   run local tools on the extracted tree in another), pinned by a scan-level test. Unlike G40,
    no semantic refinement was needed: the G40 suppression was adopted
    from the start, so the benign set was already clean at function
    level and stayed clean through the wired path. Residual limitation,
@@ -266,7 +267,14 @@ cap at 1,000 with the flag set),
 (the G40 suppression, adopted from the start, with sensitivity control
 and multi-source case),
 `test_whole_benign_set_produces_no_cross_file_archive_correlation`
-(the repo's own 33-file benign set as one workspace correlates clean).
+(the repo's own 39-file benign set as one workspace correlates clean),
+`test_benign_extract_app_data_local_tool_pair_does_not_correlate`
+(tar stem root + local data tools, both manifest orders, sensitivity
+control), `test_benign_extract_docs_local_tool_pair_does_not_correlate`
+(unzip bundle + local doc tools, both manifest orders, sensitivity
+control), `test_benign_extract_to_stage_build_pair_does_not_correlate`
+(explicit `-C` staging directory + `make -C` build check, both manifest
+orders, sensitivity control).
 
 ## 9. Review gate (passed in G46, 2 Dec 2026)
 
@@ -277,4 +285,8 @@ on the repo's own 33-file benign set (zero archive correlations,
 pinned by a scan-level test), and the threat-model "Source →
 findings" row and data-flow paragraph are updated to the wired
 behaviour. A failed gate would have blocked the wiring, not honest
-reporting of the limitation.
+reporting of the limitation. The benign measurement leg was extended
+after the gate by G47 (2 Dec 2026, v0.1.43): three extract/local-tool
+pairs (tar stem root + data tools, unzip bundle + doc tools, explicit
+`-C` staging directory + `make -C` build check); the wired scan path
+now measures clean on the 39-file benign set.

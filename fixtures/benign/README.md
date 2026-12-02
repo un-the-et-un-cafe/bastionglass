@@ -46,17 +46,23 @@ in the same test proves the guard is sensitive: a known-bad one-liner
 | `b31-inspect-bundle.sh` | First lines + version string of the setup script under the tree extracted by `b30`; inspection only, never executed — the G43 correlation must not pair this file with `b30`. |
 | `b32-extract-to-opt.sh` | Archive extracted with `tar -xzf` into an explicit `-C /opt/tools` directory in one file; verification happens in `b33`. No execution here, so the G41 rule must not fire. |
 | `b33-verify-opt.sh` | Checksum + first lines of the install script under the directory extracted by `b32`; inspection only, never executed — the G43 correlation must not pair this file with `b32`. |
+| `b34-extract-app-data.sh` | Application data archive extracted with `tar -xzf` in one file; local tools run on the extracted data in `b35`. No execution here, so the G41 rule must not fire. |
+| `b35-analyze-app-data.sh` | Local tools run on the data extracted by `b34` (`python3 -m json.tool`, `jq`, `grep` on `app-3.0/config.json` / `data.json`); the extracted files are arguments to local tools, never executed — the G43 cross-file archive correlation must not pair this file with `b34`. |
+| `b36-extract-docs.sh` | Documentation bundle extracted with `unzip` in one file; local tools check the extracted docs in `b37`. No execution here, so the G41 rule must not fire. |
+| `b37-check-docs.sh` | Local tools run on the docs extracted by `b36` (`wc -l`, `grep`, `cp` on `docs-1.4/README.md` / `CHANGELOG.md` / `LICENSE.txt`); the extracted files are arguments to local tools, never executed — the G43 cross-file archive correlation must not pair this file with `b36`. |
+| `b38-extract-to-stage.sh` | Source archive extracted with `tar -xzf` into an explicit `-C /tmp/stage` staging directory in one file; the build check runs in `b39`. No execution here, so the G41 rule must not fire. |
+| `b39-build-staged.sh` | Build check (`make -C`) run on the source staged by `b38`; the correlation's execution shape covers a shell running a script, or a script executed directly, so a build tool is out of scope by design — the G43 cross-file archive correlation must not pair this file with `b38`. |
 
 ## What a clean scan here means — and does not mean
 
-Thirty-two of the thirty-three fixtures scan clean; `b04` fires exactly one rule by
+Thirty-eight of the thirty-nine fixtures scan clean; `b04` fires exactly one rule by
 design (see the table above) — that is the documented new scope of the
 G25 rule, not a false positive. A scan of this set is a check that the
-fifteen shipped rules behave as labeled on these thirty-three realistic scripts;
+fifteen shipped rules behave as labeled on these thirty-nine realistic scripts;
 it is not a safety claim about any of the shapes. In particular,
 `b01`/`b02`/`b09` decode material whose content the scanner
 never inspects. The set guards against false positives; the labeled
-evaluation corpora in `corpus/v1/`–`corpus/v13/` measure precision/recall.
+evaluation corpora in `corpus/v1/`–`corpus/v14/` measure precision/recall.
 
 ## Rules for changing the set
 
