@@ -8,7 +8,7 @@ The intended platform includes malware detection, endpoint detection and respons
 
 Independent security assessment and, where appropriate, external certification are goals; neither is currently held. No assessment, certification or future feature can prove a workspace safe or guarantee freedom from present or future vulnerabilities.
 
-## What works in v0.1.60
+## What works in v0.1.61
 
 - Explicit workspace, project and file manifest. No recursive discovery of a home directory, credentials, Git history or unrelated projects.
 - Component-by-component directory opens with `O_NOFOLLOW`; regular single-link files only. Symlinks, hardlinks, special files and dot paths are rejected.
