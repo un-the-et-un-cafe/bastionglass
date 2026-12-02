@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.36"
+VERSION = "0.1.37"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -193,6 +193,216 @@ class _SplitDownloadAndExecuteRemoteName:
                     break
 
 
+# Archive-extraction half of the G41 archive-extract-and-execute rule:
+# a tar/unzip command at a command position (line start, after a shell
+# separator, after sudo, or under an explicit path). Single-line
+# segments only, so this pass is linear in the input. The command
+# position matters: ".tar.gz" filenames are everywhere in installer
+# scripts, and a bare \btar\b would match inside them.
+_ARCHIVE_COMMAND_RE = re.compile(
+    r"(?:^|[\r\n;&|]\s*|\bsudo\s+)(?:[A-Za-z0-9_.\-/]+/)?"
+    r"(?P<cmd>(?:tar|unzip)\b[^\r\n;&|]*)"
+)
+
+# Archive suffixes stripped to derive the extracted tree's stem
+# directory (longest first, so ".tar.gz" wins over ".tar").
+_ARCHIVE_SUFFIXES = (".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz", ".tar.zst", ".tzst", ".tar.lz4", ".tlz4", ".tar", ".zip")
+
+
+def _archive_stem(archive):
+    """Directory stem of an archive filename, or the bare basename.
+
+    The stem is the basename with a known archive suffix stripped; a
+    name with no known suffix keeps its full basename. The caller
+    validates the stem against the plain-path charset.
+    """
+    base = archive.rsplit("/", 1)[-1]
+    lower = base.lower()
+    for suffix in _ARCHIVE_SUFFIXES:
+        if lower.endswith(suffix):
+            return base[: -len(suffix)]
+    return base
+
+
+def _normalize_extraction_root(directory):
+    """A literal extraction directory as a relative root, or None.
+
+    Returns "" for "." or "/" (extraction lands in the working
+    directory or the filesystem root, so the archive stem still names
+    the tree) and None when the directory is not a usable literal path
+    (a variable, a parent reference, or characters outside the
+    plain-path set) — the location is then unknown, not guessed.
+    """
+    root = directory.rstrip("/")
+    while root.startswith("./"):
+        root = root[2:]
+    root = root.lstrip("/")
+    if root in ("", "."):
+        return ""
+    if ".." in root.split("/"):
+        return None
+    if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.\-/]*", root):
+        return None
+    return root
+
+
+def _extraction_roots(command):
+    """Execution-tree roots an archive-extraction command implies.
+
+    Parses one tar/unzip command (text starts at the command word) and
+    returns the set of path roots under which the executed script must
+    sit: the archive stem directory when the archive extracts into the
+    working directory, or the explicit -C/-d directory when one is
+    given. An empty set means the command is not an extraction to a
+    known tree — list/create modes (tar -t/-c, unzip -l/-p/-Z), a stdin
+    archive, a variable or unusable directory, or an archive whose stem
+    is not a plain path segment.
+    """
+    tokens = [token.strip("\"'") for token in command.split()]
+    if not tokens or tokens[0] not in ("tar", "unzip"):
+        return set()
+    extract = tokens[0] == "unzip"
+    archive = None
+    directory = None
+    index = 1
+    if tokens[0] == "tar" and index < len(tokens) and re.fullmatch(r"x[A-Za-z]*", tokens[index]):
+        # Old-style bare mode: tar xzf archive.tar.gz
+        extract = True
+        if "f" in tokens[index] and index + 1 < len(tokens):
+            archive = tokens[index + 1]
+            index += 2
+        else:
+            index += 1
+    while index < len(tokens):
+        token = tokens[index]
+        if token == "--":
+            if archive is None and index + 1 < len(tokens):
+                archive = tokens[index + 1]
+            break
+        if token in ("-f", "--file"):
+            if index + 1 < len(tokens):
+                archive = tokens[index + 1]
+            index += 2
+            continue
+        if token.startswith("--file="):
+            archive = token[len("--file="):]
+            index += 1
+            continue
+        if token in ("-C", "--directory", "-d"):
+            if index + 1 < len(tokens):
+                directory = tokens[index + 1]
+            index += 2
+            continue
+        if token.startswith("--directory="):
+            directory = token[len("--directory="):]
+            index += 1
+            continue
+        if token == "--extract":
+            extract = True
+            index += 1
+            continue
+        if token.startswith("--"):
+            index += 1
+            continue
+        if token.startswith("-") and len(token) > 1 and token[1].isalpha():
+            letters = token[1:]
+            if tokens[0] == "tar":
+                if "x" in letters:
+                    extract = True
+                if "f" in letters and archive is None and index + 1 < len(tokens):
+                    archive = tokens[index + 1]
+                    index += 2
+                    continue
+            else:
+                # unzip: -l lists, -p pipes to stdout, -Z is zipinfo —
+                # none extracts to disk. -d/-x/-i take a following argument.
+                if any(letter in letters for letter in "lpZ"):
+                    return set()
+                if any(letter in letters for letter in "dxi") and index + 1 < len(tokens):
+                    if "d" in letters:
+                        directory = tokens[index + 1]
+                    index += 2
+                    continue
+            index += 1
+            continue
+        if archive is None:
+            archive = token
+        index += 1
+    if not extract:
+        return set()
+    if directory is not None:
+        root = _normalize_extraction_root(directory)
+        if root is None:
+            return set()
+        if root:
+            return {root}
+    if archive is None:
+        return set()
+    stem = _archive_stem(archive)
+    if not stem or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.\-]*", stem):
+        return set()
+    return {stem}
+
+
+class _ArchiveExtractAndExecute:
+    """Two-pass matcher for the archive-extraction-then-execution rule (G41).
+
+    An archive extraction (tar -x, unzip) in the same file as a later
+    execution of a script from the extracted tree — a shell running it,
+    or the script executed directly. This is the Evoke
+    installer-decrypts-archive-then-runs chain from the G37 design §7,
+    which the download matchers miss because extracting a bundled
+    archive is not a curl/wget download. The executed script's name is
+    not derivable from the extraction command (it sits inside the
+    archive), so the matcher derives the extracted tree's root instead
+    — the archive stem directory, or the explicit -C/-d directory —
+    and matches executions under that root, with the G25/G29 execution
+    shape built once over the root union (longest-first). It reuses the
+    G25 two-pass shape (one linear pass collecting extractions, one
+    collecting executions under the roots, then a merge), so scan time
+    stays linear in file size, and keeps the RULES contract (a finditer
+    method over the same bounded UTF-8 text, no imports, no file reads,
+    no network calls, no subprocess use) and mirrors re.finditer
+    non-overlapping semantics: after an extraction is matched to its
+    execution, scanning resumes after that execution.
+    """
+
+    def finditer(self, text):
+        extractions = []
+        for match in _ARCHIVE_COMMAND_RE.finditer(text):
+            roots = _extraction_roots(match.group("cmd"))
+            if roots:
+                extractions.append((match, roots))
+        if not extractions:
+            return
+        roots_all = sorted({root for _, roots in extractions for root in roots}, key=len, reverse=True)
+        # The (?<![\w.]) guard keeps the shell keyword from matching
+        # inside a filename: without it, the "sh" in "setup.sh" followed
+        # by a newline and "./setup.sh" would match as a shell invocation
+        # and swallow the real execution (the false match starts inside
+        # the extraction line, so the merge below would skip it). Same
+        # guard as the G25/G29 matchers.
+        execution_re = re.compile(
+            r"(?:\b(?:sudo\s+)?(?:/(?:usr/)?bin/)?(?<![\w.])(?:sh|bash|zsh|dash)\s+(?:\./|/)?"
+            r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:\./|/)?)"
+            r"(?P<root>" + "|".join(re.escape(root) for root in roots_all) + r")/"
+            r"[A-Za-z0-9_][A-Za-z0-9_.\-/]*\b"
+        )
+        executions = [(m.start(), m.end(), m.group("root")) for m in execution_re.finditer(text)]
+        resume_after = 0
+        exec_idx = 0
+        for extraction, roots in extractions:
+            if extraction.start("cmd") < resume_after:
+                continue
+            while exec_idx < len(executions) and executions[exec_idx][0] < extraction.end("cmd"):
+                exec_idx += 1
+            for start, end, root in executions[exec_idx:]:
+                if root in roots:
+                    yield extraction
+                    resume_after = end
+                    break
+
+
 RULES = (
     ("secret.private_key_marker", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----")),
     ("secret.literal_credential_candidate", re.compile(r"(?i)\b(?:api[_-]?key|access[_-]?token|password|client[_-]?secret)\s*[=:]\s*['\"][^'\"\r\n]{12,256}['\"]")),
@@ -337,6 +547,28 @@ RULES = (
     # not a single regex: the single regex form was quadratic in the
     # number of download lines. G29, 2 Dec 2026.
     ("code.split_download_and_execute_remote_name_candidate", _SplitDownloadAndExecuteRemoteName()),
+    # Archive extraction then execution: an archive extraction (tar -x,
+    # unzip) in the same file as a later execution of a script from the
+    # extracted tree — a shell running it, or the script executed
+    # directly, with an optional "chmod +x" step in between. This is the
+    # Evoke installer-decrypts-archive-then-runs chain from the G37
+    # design §7, which the download matchers miss because extracting a
+    # bundled archive is not a curl/wget download. A candidate only:
+    # legitimate installers extract-then-run too, and the rule says
+    # nothing about the archive's trustworthiness. Deliberately narrow:
+    # the executed script must sit under the extracted tree's root —
+    # the archive stem directory (tool-1.2.3/ for tool-1.2.3.tar.gz) or
+    # the explicit -C/-d directory — so an extraction followed by an
+    # unrelated execution, by inspection (cat/ls/tar -t), or by a
+    # top-level file does not fire; tar -c/-t and unzip -l/-p/-Z are not
+    # extractions; a variable -C/-d directory and an execution through
+    # sh -c, source or "." are not covered; an extraction split across
+    # scanned files is not a rule finding (the G37 correlation covers
+    # the download half only). Implemented as a two-pass matcher
+    # (_ArchiveExtractAndExecute above), not a single regex: the single
+    # regex form would be quadratic in the number of extraction lines.
+    # G41, 2 Dec 2026.
+    ("code.archive_extract_and_execute_candidate", _ArchiveExtractAndExecute()),
     # Literal credential/token under another header name: a curl/wget
     # header (-H/--header, quoted or unquoted) whose name is not
     # Authorization or Cookie and whose value contains a known

@@ -845,6 +845,99 @@ class Suite(unittest.TestCase):
                          ["code.split_download_and_execute_remote_name_candidate"])
         self.assertEqual(findings[0]["matches"], 1)
 
+    def test_archive_extract_and_execute_detected(self):
+        # G41: an archive extraction (tar -x, unzip) in the same file as
+        # a later execution of a script from the extracted tree — a
+        # shell running it, or the script executed directly, with an
+        # optional "chmod +x" step in between. The executed script sits
+        # under the archive stem directory, or under the explicit -C/-d
+        # directory when one is given.
+        for raw in (
+            b"tar -xzf tool-1.2.3.tar.gz\nsh tool-1.2.3/install.sh\n",
+            b"tar -xf bundle.tar\n./bundle/setup.sh\n",
+            b"tar xzf payload.tgz\nbash payload/run.sh\n",
+            b"tar -xjf data.tar.bz2\nsh data/run.sh\n",
+            b"unzip release.zip\nsh release/install.sh\n",
+            b"tar -xzf pkg.tar.gz -C /tmp/pkg\nsh /tmp/pkg/install.sh\n",
+            b"unzip -d /tmp/app app.zip\n/tmp/app/start.sh\n",
+            b"tar -xzf tool.tar.gz\nchmod +x tool/install.sh && ./tool/install.sh\n",
+            b"tar --extract -f tool.tar.gz\nsudo /bin/bash tool/install.sh\n",
+            b"tar -xzf tool.tar.gz && sh tool/install.sh\n",
+        ):
+            findings = bg.inspect_source(raw)["findings"]
+            self.assertEqual([f["rule_id"] for f in findings], ["code.archive_extract_and_execute_candidate"])
+            self.assertEqual(findings[0]["classification"], "candidate_requires_review")
+            self.assertEqual(findings[0]["matches"], 1)
+
+    def test_archive_extract_and_execute_negatives(self):
+        # An extraction alone, an execution alone, an extraction followed
+        # by an unrelated execution, by inspection, or by a top-level
+        # file; create/list modes (tar -c/-t, unzip -l); execution before
+        # extraction; execution through sh -c or source; an explicit
+        # -C directory (the stem tree does not apply) or a variable
+        # directory (the location is unknown); and a bare ".tar.gz"
+        # filename with no tar command at all: none of these is an
+        # archive extraction followed by execution from the tree.
+        for raw in (
+            b"tar -xzf tool.tar.gz\n",
+            b"sh tool/install.sh\n",
+            b"tar -xzf tool.tar.gz\nsh other/run.sh\n",
+            b"tar -xzf tool.tar.gz\ncat tool/install.sh\n",
+            b"tar -czf tool.tar.gz tool/\nsh tool/install.sh\n",
+            b"tar -tzf tool.tar.gz\nsh tool/install.sh\n",
+            b"unzip -l release.zip\nsh release/install.sh\n",
+            b"sh tool/install.sh\ntar -xzf tool.tar.gz\n",
+            b"tar -xzf tool.tar.gz\nsh -c 'tool/install.sh'\n",
+            b"tar -xzf tool.tar.gz\n./install.sh\n",
+            b"tar -xzf tool.tar.gz -C /tmp/pkg\nsh tool/install.sh\n",
+            b"tar -xzf tool.tar.gz -C $TMP\nsh tool/install.sh\n",
+            b"tar -xzf tool.tar.gz\nsource tool/install.sh\n",
+            b"tar -xzf tool.tar.gz\nsh tool-1.2.3/install.sh\n",
+        ):
+            findings = bg.inspect_source(raw)["findings"]
+            self.assertNotIn("code.archive_extract_and_execute_candidate",
+                             [f["rule_id"] for f in findings])
+        # A download of a ".tar.gz" file is not a tar command: the
+        # filename alone must not invent an extraction root.
+        findings = bg.inspect_source(
+            b"curl -o tool.tar.gz https://example.invalid/tool.tar.gz\nsh tool/install.sh\n")["findings"]
+        self.assertEqual(findings, [])
+
+    def test_archive_extract_and_execute_in_shell_script(self):
+        (self.project / "setup.sh").write_text(
+            "#!/bin/sh\ntar -xzf tool-1.2.3.tar.gz\nsh tool-1.2.3/install.sh\n")
+        report = self.scan(["setup.sh"])
+        self.assertTrue(report["complete"])
+        self.assertEqual(report["candidate_findings"], 1)
+        self.assertEqual(report["files"][0]["findings"][0]["rule_id"],
+                         "code.archive_extract_and_execute_candidate")
+
+    def test_archive_extract_and_execute_malformed_not_processed(self):
+        for raw in (b"\xff", b"a\x00b"):
+            with self.assertRaises(bg.BoundaryError):
+                bg.inspect_source(b"tar -xzf tool.tar.gz\nsh tool/install.sh\n" + raw)
+
+    def test_archive_extract_and_execute_size_cap(self):
+        (self.project / "big.sh").write_bytes(
+            b"tar -xzf tool.tar.gz\nsh tool/install.sh\n" + b"a" * bg.MAX_FILE_BYTES)
+        self.assertEqual(self.scan(["big.sh"])["files"][0]["reason"], "file_limit")
+
+    def test_archive_extract_and_execute_many_extractions_stay_fast(self):
+        # The matcher builds one execution pattern over the distinct
+        # roots and parses each extraction line once, so a file of many
+        # extraction lines must scan in linear time.
+        raw = b"tar -xzf tool.tar.gz\n" * 2000
+        start = time.monotonic()
+        findings = bg.inspect_source(raw)["findings"]
+        self.assertLess(time.monotonic() - start, 2.0)
+        self.assertEqual(findings, [])
+        # The same shape with one execution at the end still fires once:
+        # every earlier extraction sits inside the first match span.
+        findings = bg.inspect_source(raw + b"sh tool/install.sh\n")["findings"]
+        self.assertEqual([f["rule_id"] for f in findings],
+                         ["code.archive_extract_and_execute_candidate"])
+        self.assertEqual(findings[0]["matches"], 1)
+
     def test_cross_file_download_and_execute_detected(self):
         # G37: a download saved in one file and executed in another —
         # the shape every shipped rule misses, because the G25/G29
@@ -2011,7 +2104,8 @@ class Corpus(unittest.TestCase):
                                "code.credential_in_header_or_url_candidate",
                                "code.split_download_and_execute_candidate",
                                "code.credential_in_other_header_candidate",
-                               "code.split_download_and_execute_remote_name_candidate"):
+                               "code.split_download_and_execute_remote_name_candidate",
+                               "code.archive_extract_and_execute_candidate"):
                     # Corpus v1 predates the G9 rule, the G13 rule, the
                     # G16 rule, the G21 rule, the G23 rule, the G25 rule,
                     # the G27 rule and the G29 rule: no fixture exercises
@@ -2019,8 +2113,8 @@ class Corpus(unittest.TestCase):
                     # here; each is defined in its own corpus version —
                     # v2 (G10), v3 (G14), v4 (G17), v5 (G22), v6 (G24)
                     # for the G23 rule, v7 (G26) for the G25 rule,
-                    # v8 (G28) for the G27 rule and v9 (G30) for the
-                    # G29 rule.
+                    # v8 (G28) for the G27 rule, v9 (G30) for the
+                    # G29 rule and v13 (G42) for the G41 rule.
                     self.assertIsNone(metrics["precision"])
                     self.assertIsNone(metrics["recall"])
                     continue
@@ -2066,6 +2160,8 @@ class Corpus(unittest.TestCase):
         # are defined in corpus v9 (G30). The G25 rule
         # has no fixture in v2 — its single firing is the n11 mismatch
         # above (FP 1, precision 0.0, recall undefined).
+        # The G41 rule has no fixture in v2 — its rates are defined
+        # in corpus v13 (G42).
         for rule_id, metrics in result["per_rule"].items():
             with self.subTest(rule=rule_id):
                 if rule_id in ("code.env_exfiltration_candidate",
@@ -2073,7 +2169,8 @@ class Corpus(unittest.TestCase):
                                "code.credential_in_network_data_candidate",
                                "code.credential_in_header_or_url_candidate",
                                "code.credential_in_other_header_candidate",
-                               "code.split_download_and_execute_remote_name_candidate"):
+                               "code.split_download_and_execute_remote_name_candidate",
+                               "code.archive_extract_and_execute_candidate"):
                     self.assertIsNone(metrics["precision"])
                     self.assertIsNone(metrics["recall"])
                     continue
@@ -2141,13 +2238,16 @@ class Corpus(unittest.TestCase):
         # in corpus v8 (G28). The G25 rule has no fixture in v3 — its
         # single firing is the n11 mismatch above (FP 1, precision 0.0,
         # recall undefined).
+        # The G41 rule has no fixture in v3 — its rates are defined
+        # in corpus v13 (G42).
         for rule_id, metrics in result["per_rule"].items():
             with self.subTest(rule=rule_id):
                 if rule_id in ("code.encoded_payload_to_shell_candidate",
                                "code.credential_in_network_data_candidate",
                                "code.credential_in_header_or_url_candidate",
                                "code.credential_in_other_header_candidate",
-                               "code.split_download_and_execute_remote_name_candidate"):
+                               "code.split_download_and_execute_remote_name_candidate",
+                               "code.archive_extract_and_execute_candidate"):
                     self.assertIsNone(metrics["precision"])
                     self.assertIsNone(metrics["recall"])
                     continue
@@ -2204,12 +2304,15 @@ class Corpus(unittest.TestCase):
         # rates are defined in corpus v8 (G28). The G25 rule has no
         # fixture in v4 — its single firing is the n11 mismatch above
         # (FP 1, precision 0.0, recall undefined).
+        # The G41 rule has no fixture in v4 — its rates are defined
+        # in corpus v13 (G42).
         for rule_id, metrics in result["per_rule"].items():
             with self.subTest(rule=rule_id):
                 if rule_id in ("code.credential_in_network_data_candidate",
                                "code.credential_in_header_or_url_candidate",
                                "code.credential_in_other_header_candidate",
-                               "code.split_download_and_execute_remote_name_candidate"):
+                               "code.split_download_and_execute_remote_name_candidate",
+                               "code.archive_extract_and_execute_candidate"):
                     self.assertIsNone(metrics["precision"])
                     self.assertIsNone(metrics["recall"])
                     continue
@@ -2281,6 +2384,8 @@ class Corpus(unittest.TestCase):
         # the n11 mismatch above (FP 1, precision 0.0, recall undefined).
         # The G27 rule has no fixture in v5 either, so its per-rule rates
         # are undefined here; they are defined in corpus v8 (G28).
+        # The G41 rule has no fixture in v5 — its rates are defined
+        # in corpus v13 (G42).
         for rule_id, metrics in result["per_rule"].items():
             with self.subTest(rule=rule_id):
                 if rule_id == "code.credential_in_header_or_url_candidate":
@@ -2308,6 +2413,13 @@ class Corpus(unittest.TestCase):
                     # No fixture exercises the G29 rule in v5, so its
                     # per-rule rates are undefined here; they are defined
                     # in corpus v9 (G30).
+                    self.assertIsNone(metrics["precision"])
+                    self.assertIsNone(metrics["recall"])
+                    continue
+                if rule_id == "code.archive_extract_and_execute_candidate":
+                    # No fixture exercises the G41 rule in this corpus
+                    # version, so its per-rule rates are undefined
+                    # here; they are defined in corpus v13 (G42).
                     self.assertIsNone(metrics["precision"])
                     self.assertIsNone(metrics["recall"])
                     continue
@@ -2374,6 +2486,8 @@ class Corpus(unittest.TestCase):
         # undefined) — and the G27 rule has no fixture in v6 either —
         # its single firing is the n29 mismatch above (FP 1, precision
         # 0.0, recall undefined).
+        # The G41 rule has no fixture in v6 — its rates are defined
+        # in corpus v13 (G42).
         for rule_id, metrics in result["per_rule"].items():
             with self.subTest(rule=rule_id):
                 if rule_id == "code.split_download_and_execute_candidate":
@@ -2394,6 +2508,13 @@ class Corpus(unittest.TestCase):
                     # No fixture exercises the G29 rule in v6, so its
                     # per-rule rates are undefined here; they are defined
                     # in corpus v9 (G30).
+                    self.assertIsNone(metrics["precision"])
+                    self.assertIsNone(metrics["recall"])
+                    continue
+                if rule_id == "code.archive_extract_and_execute_candidate":
+                    # No fixture exercises the G41 rule in this corpus
+                    # version, so its per-rule rates are undefined
+                    # here; they are defined in corpus v13 (G42).
                     self.assertIsNone(metrics["precision"])
                     self.assertIsNone(metrics["recall"])
                     continue
@@ -2463,6 +2584,8 @@ class Corpus(unittest.TestCase):
         # the G29 rule has no fixture in v7 either — its single firing
         # is the n35 mismatch above (FP 1, precision 0.0, recall
         # undefined).
+        # The G41 rule has no fixture in v7 — its rates are defined
+        # in corpus v13 (G42).
         for rule_id, metrics in result["per_rule"].items():
             with self.subTest(rule=rule_id):
                 if rule_id == "code.credential_in_other_header_candidate":
@@ -2477,6 +2600,13 @@ class Corpus(unittest.TestCase):
                     self.assertEqual(metrics["false_positives"], 1)
                     self.assertEqual(metrics["false_negatives"], 0)
                     self.assertEqual(metrics["precision"], 0.0)
+                    self.assertIsNone(metrics["recall"])
+                    continue
+                if rule_id == "code.archive_extract_and_execute_candidate":
+                    # No fixture exercises the G41 rule in this corpus
+                    # version, so its per-rule rates are undefined
+                    # here; they are defined in corpus v13 (G42).
+                    self.assertIsNone(metrics["precision"])
                     self.assertIsNone(metrics["recall"])
                     continue
                 self.assertEqual(metrics["precision"], 1.0)
@@ -2550,6 +2680,8 @@ class Corpus(unittest.TestCase):
         # The G29 rule has no fixture in v8 — its single firing is the
         # n35 mismatch above (FP 1, precision 0.0, recall undefined);
         # its per-rule rates are defined in corpus v9 (G30).
+        # The G41 rule has no fixture in v8 — its rates are defined
+        # in corpus v13 (G42).
         for rule_id, metrics in result["per_rule"].items():
             with self.subTest(rule=rule_id):
                 if rule_id == "code.split_download_and_execute_remote_name_candidate":
@@ -2565,6 +2697,13 @@ class Corpus(unittest.TestCase):
                     self.assertEqual(metrics["false_negatives"], 0)
                     self.assertEqual(metrics["precision"], 7 / 8)
                     self.assertEqual(metrics["recall"], 1.0)
+                    continue
+                if rule_id == "code.archive_extract_and_execute_candidate":
+                    # No fixture exercises the G41 rule in this corpus
+                    # version, so its per-rule rates are undefined
+                    # here; they are defined in corpus v13 (G42).
+                    self.assertIsNone(metrics["precision"])
+                    self.assertIsNone(metrics["recall"])
                     continue
                 self.assertEqual(metrics["precision"], 1.0)
                 self.assertEqual(metrics["recall"], 1.0)
@@ -2634,7 +2773,9 @@ class Corpus(unittest.TestCase):
         self.assertEqual(result["overall"]["false_negatives"], 0)
         self.assertEqual(result["overall"]["precision"], 56 / 57)
         self.assertEqual(result["overall"]["recall"], 1.0)
-        # All fourteen rules have defined per-rule rates here (the G29
+        # Fourteen of the fifteen rules have defined per-rule rates here;
+        # the G41 rule has no fixture in v9 (its rates are defined in
+        # corpus v13 (G42)). The G29
         # split-download-and-execute remote-name rule's were null in v1,
         # v2, v3, v4, v5, v6, v7 and v8); the G29 rule fires on p40-p44
         # plus the revised n35 label (TP 6), the G25 rule fires on
@@ -2652,6 +2793,13 @@ class Corpus(unittest.TestCase):
                     self.assertEqual(metrics["false_negatives"], 0)
                     self.assertEqual(metrics["precision"], 7 / 8)
                     self.assertEqual(metrics["recall"], 1.0)
+                    continue
+                if rule_id == "code.archive_extract_and_execute_candidate":
+                    # No fixture exercises the G41 rule in this corpus
+                    # version, so its per-rule rates are undefined
+                    # here; they are defined in corpus v13 (G42).
+                    self.assertIsNone(metrics["precision"])
+                    self.assertIsNone(metrics["recall"])
                     continue
                 self.assertEqual(metrics["precision"], 1.0)
                 self.assertEqual(metrics["recall"], 1.0)
@@ -2750,7 +2898,9 @@ class Corpus(unittest.TestCase):
         self.assertEqual(result["overall"]["false_negatives"], 0)
         self.assertEqual(result["overall"]["precision"], 1.0)
         self.assertEqual(result["overall"]["recall"], 1.0)
-        # All fourteen rules have defined per-rule rates here; the G23
+        # Fourteen of the fifteen rules have defined per-rule rates here;
+        # the G41 rule has no fixture in v10 (its rates are defined in
+        # corpus v13 (G42)). The G23
         # rule fires on p25-p29 plus n25, n39 and the revised n40 label
         # plus p45-p49 (TP 13), the G27 rule fires on p35-p39 plus n29
         # and n49 (TP 7), the G21 rule fires on p20-p24 plus n30 and
@@ -2760,6 +2910,13 @@ class Corpus(unittest.TestCase):
         # and p49 (TP 4).
         for rule_id, metrics in result["per_rule"].items():
             with self.subTest(rule=rule_id):
+                if rule_id == "code.archive_extract_and_execute_candidate":
+                    # No fixture exercises the G41 rule in this corpus
+                    # version, so its per-rule rates are undefined
+                    # here; they are defined in corpus v13 (G42).
+                    self.assertIsNone(metrics["precision"])
+                    self.assertIsNone(metrics["recall"])
+                    continue
                 self.assertEqual(metrics["precision"], 1.0)
                 self.assertEqual(metrics["recall"], 1.0)
         header = result["per_rule"]["code.credential_in_header_or_url_candidate"]
@@ -2863,7 +3020,9 @@ class Corpus(unittest.TestCase):
         self.assertEqual(result["overall"]["false_negatives"], 0)
         self.assertEqual(result["overall"]["precision"], 1.0)
         self.assertEqual(result["overall"]["recall"], 1.0)
-        # All fourteen rules have defined per-rule rates here; the G23
+        # Fourteen of the fifteen rules have defined per-rule rates here;
+        # the G41 rule has no fixture in v11 (its rates are defined in
+        # corpus v13 (G42)). The G23
         # rule fires on p25-p29 plus n25, n39 and the revised n40 label
         # plus p45-p49 and the new p50-p54 (TP 18), the G27 rule fires
         # on p35-p39 plus n29 and n49 (TP 7), the G21 rule fires on
@@ -2873,6 +3032,13 @@ class Corpus(unittest.TestCase):
         # fires on p01, p24, p39 and p49 (TP 4).
         for rule_id, metrics in result["per_rule"].items():
             with self.subTest(rule=rule_id):
+                if rule_id == "code.archive_extract_and_execute_candidate":
+                    # No fixture exercises the G41 rule in this corpus
+                    # version, so its per-rule rates are undefined
+                    # here; they are defined in corpus v13 (G42).
+                    self.assertIsNone(metrics["precision"])
+                    self.assertIsNone(metrics["recall"])
+                    continue
                 self.assertEqual(metrics["precision"], 1.0)
                 self.assertEqual(metrics["recall"], 1.0)
         header = result["per_rule"]["code.credential_in_header_or_url_candidate"]
@@ -2976,10 +3142,19 @@ class Corpus(unittest.TestCase):
         self.assertEqual(result["overall"]["false_negatives"], 0)
         self.assertEqual(result["overall"]["precision"], 1.0)
         self.assertEqual(result["overall"]["recall"], 1.0)
-        # All fourteen rules have defined per-rule rates here, unchanged
-        # from v11: the multi-file entries never touch the rule stats.
+        # Fourteen of the fifteen rules have defined per-rule rates here,
+        # unchanged from v11 (the G41 rule has no fixture in v12; its
+        # rates are defined in corpus v13 (G42)): the multi-file entries
+        # never touch the rule stats.
         for rule_id, metrics in result["per_rule"].items():
             with self.subTest(rule=rule_id):
+                if rule_id == "code.archive_extract_and_execute_candidate":
+                    # No fixture exercises the G41 rule in this corpus
+                    # version, so its per-rule rates are undefined
+                    # here; they are defined in corpus v13 (G42).
+                    self.assertIsNone(metrics["precision"])
+                    self.assertIsNone(metrics["recall"])
+                    continue
                 self.assertEqual(metrics["precision"], 1.0)
                 self.assertEqual(metrics["recall"], 1.0)
         header = result["per_rule"]["code.credential_in_header_or_url_candidate"]
