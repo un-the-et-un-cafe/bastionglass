@@ -456,6 +456,49 @@ class Suite(unittest.TestCase):
         self.assertEqual(report["files"][0]["findings"][0]["rule_id"],
                          "code.credential_in_header_or_url_candidate")
 
+    def test_credential_in_non_http_url_detected(self):
+        # G35: the G23 URL alternative covers any scheme of two or more
+        # characters — a literal token in an ftp://, file://, dict:// or
+        # custom-scheme (s3://) URL passed to curl/wget fires the same
+        # rule as the http(s) form. Schemes are case-insensitive per
+        # RFC 3986, so an uppercase FTP:// fires too.
+        sk = b"sk-" + b"abcdefghij1234567890abcdef12"
+        ghp = b"ghp_" + b"abcdefghij1234567890abcdefghij12"
+        for raw in (
+            b"curl ftp://example.invalid/files?token=" + sk + b"\n",
+            b"curl ftp://example.invalid/" + sk + b"\n",
+            b"curl file:///tmp/" + sk + b"\n",
+            b"curl dict://example.invalid/d:" + sk + b"\n",
+            b"curl s3://bucket/key?token=" + sk + b"\n",
+            b"wget ftp://example.invalid/x?token=" + ghp + b"\n",
+            b"curl FTP://example.invalid/x?token=" + sk + b"\n",
+        ):
+            findings = bg.inspect_source(raw)["findings"]
+            self.assertEqual([f["rule_id"] for f in findings], ["code.credential_in_header_or_url_candidate"])
+            self.assertEqual(findings[0]["classification"], "candidate_requires_review")
+            self.assertEqual(findings[0]["matches"], 1)
+
+    def test_credential_in_non_http_url_in_shell_script(self):
+        sk = b"sk-" + b"abcdefghij1234567890abcdef12"
+        (self.project / "ftp-token.sh").write_text(
+            "#!/bin/sh\ncurl -s \"ftp://example.invalid/backup?token=" + sk.decode() + "\"\n")
+        report = self.scan(["ftp-token.sh"])
+        self.assertTrue(report["complete"])
+        self.assertEqual(report["candidate_findings"], 1)
+        self.assertEqual(report["files"][0]["findings"][0]["rule_id"],
+                         "code.credential_in_header_or_url_candidate")
+
+    def test_credential_in_non_http_url_many_lines_stay_fast(self):
+        # G35: the widened URL alternative must stay linear in the
+        # number of non-http URL lines — both lazy gaps are bounded by
+        # one line each ([^\r\n]*? before the scheme, \S*? after it),
+        # so a file of 2,000 ftp URL lines without a token scans fast.
+        raw = b"curl ftp://example.invalid/file\n" * 2000
+        start = time.monotonic()
+        findings = bg.inspect_source(raw)["findings"]
+        self.assertLess(time.monotonic() - start, 2.0)
+        self.assertEqual(findings, [])
+
     def test_credential_in_header_or_url_negatives(self):
         # A variable reference, a too-short lookalike, a token with no
         # curl/wget invocation, a token posted as data (the G21 rule's
@@ -470,6 +513,22 @@ class Suite(unittest.TestCase):
             b"echo \"https://example.invalid/sk-abcdefghij1234567890abcdef12\"\n",
             b"curl -s -H \"Authorization: Bearer x\" https://example.invalid/x\n",
             b"curl https://example.invalid/x\n",
+        ):
+            findings = bg.inspect_source(raw)["findings"]
+            self.assertNotIn("code.credential_in_header_or_url_candidate",
+                             [f["rule_id"] for f in findings])
+        # G35: the same narrownesses hold for non-http(s) URLs — a
+        # variable reference, a too-short lookalike, a token with no
+        # curl/wget invocation, a URL with no token shape, or a
+        # one-character "scheme" (a drive-letter-like C://) do not fire.
+        sk = b"sk-" + b"abcdefghij1234567890abcdef12"
+        for raw in (
+            b"curl ftp://example.invalid/file\n",
+            b"echo \"ftp://example.invalid/" + sk + b"\"\n",
+            b"curl -s \"ftp://example.invalid/x?token=$TOKEN\"\n",
+            b"curl -s \"ftp://example.invalid/x?token=${TOKEN}\"\n",
+            b"curl -s \"ftp://example.invalid/x?token=sk-abc\"\n",
+            b"curl \"C://" + sk + b"\"\n",
         ):
             findings = bg.inspect_source(raw)["findings"]
             self.assertNotIn("code.credential_in_header_or_url_candidate",
@@ -497,9 +556,12 @@ class Suite(unittest.TestCase):
                          "code.credential_in_header_or_url_candidate")
 
     def test_credential_in_header_or_url_malformed_not_processed(self):
+        sk = b"sk-" + b"abcdefghij1234567890abcdef12"
         for raw in (b"\xff", b"a\x00b"):
             with self.assertRaises(bg.BoundaryError):
                 bg.inspect_source(b"curl -s -H \"Authorization: Bearer sk-abcdefghij1234567890abcdef12\" https://example.invalid/x\n" + raw)
+            with self.assertRaises(bg.BoundaryError):
+                bg.inspect_source(b"curl ftp://example.invalid/x?token=" + sk + b"\n" + raw)
 
     def test_credential_in_header_or_url_size_cap(self):
         (self.project / "big.sh").write_bytes(

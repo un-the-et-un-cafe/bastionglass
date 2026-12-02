@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.30"
+VERSION = "0.1.31"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -266,7 +266,13 @@ RULES = (
     # trustworthiness. Deliberately narrow: variable references ($TOKEN,
     # ${TOKEN}) and too-short lookalikes ("sk-abc") do not fire; only
     # Authorization and Cookie headers are covered (other header names,
-    # e.g. X-Api-Key, are covered by the G27 rule); only http(s) URLs are covered. The
+    # e.g. X-Api-Key, are covered by the G27 rule); the URL alternative
+    # covers any scheme of two or more characters (G35, 2 Dec 2026 —
+    # http(s), ftp, file and custom schemes such as s3: curl supports
+    # schemes beyond HTTP(S), and -L follows redirects without
+    # validating each destination, so a token in an ftp:// or file://
+    # URL now fires). A one-character "scheme" (a drive-letter-like
+    # C://) is not a URL scheme and does not fire. The
     # Authorization/Cookie header-name match is case-insensitive (HTTP
     # header names are case-insensitive), so a lowercase "authorization:"
     # header fires this rule (G31, 2 Dec 2026 — it previously fired
@@ -275,7 +281,7 @@ RULES = (
     # are reported. G23, 2 Dec 2026.
     ("code.credential_in_header_or_url_candidate", re.compile(
         r"\b(?:curl|wget)\b[^\r\n]*?(?:-H|--header)\s*=?\s*[\"']?(?i:Authorization|Cookie)\s*:\s*[^\"'\r\n]*?" + _SECRET_TOKEN_SHAPE +
-        r"|\b(?:curl|wget)\b[^\r\n]*?https?://\S*?" + _SECRET_TOKEN_SHAPE
+        r"|\b(?:curl|wget)\b[^\r\n]*?[A-Za-z][A-Za-z0-9+.-]{1,}://\S*?" + _SECRET_TOKEN_SHAPE
     )),
     # Split download-and-execute: a remote fetch saved to a file (curl -o /
     # --output, wget -O / --output-document) in the same file as a later
