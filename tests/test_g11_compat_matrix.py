@@ -220,21 +220,28 @@ class G11CompatMatrixTests(unittest.TestCase):
             self.assertEqual(result["overall"]["precision"], 1.0)
             self.assertEqual(result["overall"]["recall"], 1.0)
         # Corpus v12 (G39) adds fifteen multi-file fixtures for the G37
-        # cross-file correlation; it evaluates clean against the current
-        # rule set, the rule stats are unchanged from v11, and the
-        # correlation's own precision/recall is 1.0 on TP 7 / TN 8.
+        # cross-file correlation; against the current rule set it has
+        # one documented mismatch — n64, whose ftp remote-name
+        # download the G56 widening now correlates, so the correlation's
+        # own precision is 7/8 on TP 7 / FP 1 / TN 7 (the frozen v12
+        # manifest is untouched; corpus v18 (G57) re-measures n64 with
+        # a revised label). The rule stats are unchanged from v11.
         with self.subTest(corpus="v12"):
             result = bg.evaluate_corpus(str(REPO / "corpus" / "v12"))
             self.assertEqual(result["corpus_version"], "12")
             self.assertEqual(result["entries_evaluated"], 132)
-            self.assertEqual(result["mismatches"], [])
+            self.assertEqual(len(result["mismatches"]), 1)
+            self.assertEqual(result["mismatches"][0]["id"], "n64-split-ftp-remote-name")
+            self.assertEqual(result["mismatches"][0]["expected"], "no_correlation")
+            self.assertEqual(result["mismatches"][0]["actual"], "correlation")
             self.assertEqual(result["overall"]["true_positives"], 69)
             self.assertEqual(result["overall"]["false_positives"], 0)
             self.assertEqual(result["overall"]["precision"], 1.0)
             self.assertEqual(result["overall"]["recall"], 1.0)
             self.assertEqual(result["correlation"]["true_positives"], 7)
-            self.assertEqual(result["correlation"]["true_negatives"], 8)
-            self.assertEqual(result["correlation"]["precision"], 1.0)
+            self.assertEqual(result["correlation"]["false_positives"], 1)
+            self.assertEqual(result["correlation"]["true_negatives"], 7)
+            self.assertEqual(result["correlation"]["precision"], 7 / 8)
             self.assertEqual(result["correlation"]["recall"], 1.0)
 
     def test_runtime_observation_consistent_with_live_runtime(self):
@@ -279,8 +286,8 @@ class G11CompatMatrixTests(unittest.TestCase):
 
     def test_version_matches_milestone_tag(self):
         # Jakob's standing tag rule: the in-code VERSION follows the tag.
-        self.assertEqual(bg.VERSION, "0.1.51")
-        self.assertIn("v0.1.51", ROADMAP.read_text(encoding="utf-8"))
+        self.assertEqual(bg.VERSION, "0.1.52")
+        self.assertIn("v0.1.52", ROADMAP.read_text(encoding="utf-8"))
         self.assertIn("v0.1.19", CHANGELOG.read_text(encoding="utf-8"))
         tracker = MILESTONES.read_text(encoding="utf-8")
         g11 = [line for line in tracker.splitlines() if "G11 —" in line]

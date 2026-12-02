@@ -188,9 +188,12 @@ malicious".
 
 ## 7. Deliberate narrownesses
 
-Inherited from G25/G29: remote-name downloads are http(s)-only, so a
-remote-name download over a non-http(s) URL followed by execution is
-still missed; `curl --remote-name-all` and `curl -OJ` are not
+Inherited from G25/G29: remote-name downloads cover any URL scheme of
+two or more characters since G56, so a remote-name download over a
+non-http(s) URL followed by execution now fires (and flows into this
+correlation through the shared matcher regex); a one-character
+"scheme" (a drive-letter-like C://) still has no usable local name.
+`curl --remote-name-all` and `curl -OJ` are not
 covered; execution through `sh -c`, `source` / `.`, or an
 environment-variable filename is not covered. New: an
 archive-extraction chain is not a download — Evoke's

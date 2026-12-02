@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.51"
+VERSION = "0.1.52"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -58,11 +58,17 @@ _SPLIT_DOWNLOAD_RE = re.compile(
 # path segment, and plain wget with no -O/--output-document does the same.
 # The URL token excludes shell metacharacters (;, &, |, <, >, )) so a
 # same-line "&& sh setup.sh" does not get glued onto the URL; the query
-# and fragment are stripped when the local name is derived (G29).
+# and fragment are stripped when the local name is derived (G29). The
+# URL may use any scheme of two or more characters (G56, 2 Dec 2026 —
+# http(s), ftp, file and custom schemes such as s3: curl supports schemes
+# beyond HTTP(S), so a remote-name download over ftp:// or file:// now
+# fires, closing the http(s)-only narrowness recorded in
+# docs/MAINTENANCE.md). A one-character "scheme" (a drive-letter-like
+# C://) is not a URL scheme and does not fire.
 _SPLIT_DOWNLOAD_REMOTE_NAME_RE = re.compile(
     r"\b(?:curl\b[^\r\n]*?\s(?:-O|--remote-name)(?![-\w])"
     r"|wget\b(?![^\r\n]*?\s(?:--output-document|-O)(?![-\w]))[^\r\n]*?)"
-    r"\s+[\"']?(https?://[^\s\"'\r\n;&|<>)]+)[\"']?"
+    r"\s+[\"']?([A-Za-z][A-Za-z0-9+.-]{1,}://[^\s\"'\r\n;&|<>)]+)[\"']?"
 )
 
 
@@ -544,13 +550,18 @@ RULES = (
     # findings" row recorded curl -O remote-name downloads as missed
     # until now. A candidate only: legitimate installers download-then-
     # run too, and the rule says nothing about the URL's
-    # trustworthiness. Deliberately narrow: the URL must be http(s) and
-    # its last path segment must be a plain filename (query and fragment
-    # are stripped; a host-only URL, a trailing slash, or a URL-encoded
-    # segment has no usable local name and does not fire); options
-    # between -O and the URL, curl --remote-name-all, and curl -OJ are
-    # not covered; the execution must name the same file in the same
-    # scanned file, so a download alone, an execution alone, and
+    # trustworthiness. Deliberately narrow: the URL may use any scheme
+    # of two or more characters (G56, 2 Dec 2026 — http(s), ftp, file
+    # and custom schemes such as s3: curl supports schemes beyond
+    # HTTP(S), so a remote-name download over ftp:// or file:// now
+    # fires, closing the http(s)-only narrowness G29 left open; a
+    # one-character "scheme" (a drive-letter-like C://) is not a URL
+    # scheme and does not fire) and its last path segment must be a
+    # plain filename (query and fragment are stripped; a host-only URL,
+    # a trailing slash, or a URL-encoded segment has no usable local
+    # name and does not fire); options between -O and the URL, curl
+    # --remote-name-all, and curl -OJ are not covered; the execution
+    # must name the same file in the same scanned file, so a download alone, an execution alone, and
     # downloading one file while running another do not fire. Implemented
     # as a two-pass matcher (_SplitDownloadAndExecuteRemoteName above),
     # not a single regex: the single regex form was quadratic in the
