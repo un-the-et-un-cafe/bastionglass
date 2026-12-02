@@ -1,12 +1,12 @@
 # Capability roadmap and evidence gates
 
-Status: proposed development direction, 2026-10-30. This document changes no runtime permissions or behavior. The current executable is v0.1.21 (G24 Labeled evaluation corpus v6, 2 Dec 2026). There is no promised delivery date, funded deployment, certification or guaranteed detection rate.
+Status: proposed development direction, 2026-10-30. This document changes no runtime permissions or behavior. The current executable is v0.1.22 (G25 Twelfth heuristic rule — split download-and-execute, 2 Dec 2026). There is no promised delivery date, funded deployment, certification or guaranteed detection rate.
 
 ## Implemented versus intended
 
 | Capability | Implemented in v0.1.0 | Intended development |
 |---|---|---|
-| Malware and vulnerability detection | Eleven source heuristics and four curated runtime patch-review rules | Broader evidence-backed detection, advisory coverage and safe integration with maintained scanners |
+| Malware and vulnerability detection | Twelve source heuristics and four curated runtime patch-review rules | Broader evidence-backed detection, advisory coverage and safe integration with maintained scanners |
 | Endpoint detection and response (EDR) | No event collector or response engine | Supported, scoped endpoint telemetry, correlated findings and reversible response |
 | Firewall and policy enforcement | No network or host setting changes | Provider-supported egress policies and least-privilege enforcement |
 | Sandbox integration | Read-only path controls within the existing environment | Validate and integrate supported isolation controls; never bypass the host boundary |

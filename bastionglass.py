@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.21"
+VERSION = "0.1.22"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -36,6 +36,66 @@ _SECRET_TOKEN_SHAPE = (
     r"github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|"
     r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----)"
 )
+
+
+# Download half of the G25 split download-and-execute rule: a curl/wget
+# fetch naming the file it is saved to. Single-line only, so this pass is
+# linear in the input.
+_SPLIT_DOWNLOAD_RE = re.compile(
+    r"\b(?:curl\b[^\r\n]*?\s(?:--output|-o)\s*=?\s*[\"']?"
+    r"|wget\b[^\r\n]*?\s(?:--output-document|-O)\s*=?\s*[\"']?)"
+    r"(?:\./|/)?([A-Za-z0-9_][A-Za-z0-9_.\-/]*)"
+)
+
+
+class _SplitDownloadAndExecute:
+    """Two-pass matcher for the split download-and-execute rule (G25).
+
+    A single regex for this rule is quadratic in the number of download
+    lines: the lazy cross-line gap ``[\\s\\S]*?`` is re-expanded from
+    every download start while the execution branches are retried at
+    every gap position, so a file of 40 download lines costs ~0.18 s
+    and 2,000 lines (still under the 256 KiB cap) costs over 90 s —
+    measured 2 Dec 2026 on this VM. This matcher instead does two
+    linear passes — one collecting downloads, one collecting executions
+    of the downloaded names — then merges them, so scan time stays
+    linear in file size. It keeps the RULES contract (a ``finditer``
+    method over the same bounded UTF-8 text, no imports, no file reads,
+    no network calls, no subprocess use) and mirrors ``re.finditer``
+    non-overlapping semantics: after a download is matched to its
+    execution, scanning resumes after that execution. Downloaded names
+    are alternated longest-first, so when two downloaded names are
+    prefix-related (``setup.sh`` and ``setup.sh.old``) the executed file
+    resolves to the longer name actually named, rather than the shorter
+    prefix the ``\\b`` after a backreference would have accepted.
+    """
+
+    def finditer(self, text):
+        downloads = list(_SPLIT_DOWNLOAD_RE.finditer(text))
+        if not downloads:
+            return
+        names = sorted({m.group(1) for m in downloads}, key=len, reverse=True)
+        execution_re = re.compile(
+            r"(?:\b(?:sudo\s+)?(?:/(?:usr/)?bin/)?(?:sh|bash|zsh|dash)\s+(?:\./|/)?"
+            r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:\./|/)?)"
+            r"(?P<name>" + "|".join(re.escape(n) for n in names) + r")\b"
+        )
+        executions = [(m.start(), m.end(), m.group("name"))
+                      for m in execution_re.finditer(text)]
+        resume_after = 0
+        exec_idx = 0
+        for download in downloads:
+            if download.start() < resume_after:
+                continue
+            while exec_idx < len(executions) and executions[exec_idx][0] < download.end():
+                exec_idx += 1
+            for start, end, name in executions[exec_idx:]:
+                if name == download.group(1):
+                    yield download
+                    resume_after = end
+                    break
+
+
 RULES = (
     ("secret.private_key_marker", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----")),
     ("secret.literal_credential_candidate", re.compile(r"(?i)\b(?:api[_-]?key|access[_-]?token|password|client[_-]?secret)\s*[=:]\s*['\"][^'\"\r\n]{12,256}['\"]")),
@@ -123,6 +183,32 @@ RULES = (
         r"\b(?:curl|wget)\b[^\r\n]*?(?:-H|--header)\s*=?\s*[\"']?(?:Authorization|Cookie)\s*:\s*[^\"'\r\n]*?" + _SECRET_TOKEN_SHAPE +
         r"|\b(?:curl|wget)\b[^\r\n]*?https?://\S*?" + _SECRET_TOKEN_SHAPE
     )),
+    # Split download-and-execute: a remote fetch saved to a file (curl -o /
+    # --output, wget -O / --output-document) in the same file as a later
+    # execution of that same file — a shell running it, or the file
+    # executed directly (an optional "chmod +x" step in between changes
+    # nothing: the run is the trigger, not the chmod). This is the
+    # documented G9 scope limit (corpus n11): splitting the download and
+    # the execution across two steps evades single-command classifiers —
+    # the observed evasion in the Convex backend skill issue #64
+    # (27 Nov 2026), where the skill coached the agent to split download
+    # and execution across two Bash calls. A candidate only: legitimate
+    # installers download-then-run too, and the rule says nothing about
+    # the URL's trustworthiness. Deliberately narrow: the download must
+    # name the file explicitly (curl's -O remote-name form is not
+    # covered — the local name comes from the URL, not the command), and
+    # the execution must name the same file in the same scanned file, so
+    # a download alone, an execution alone, and downloading one file
+    # while running another do not fire; the direct-execution branch
+    # requires the file at a command position (line start, ";", "&&" or
+    # "||"), so "cat setup.sh" or "tar -xzf setup.sh" after a download
+    # do not fire. A leading "./" or "/" on the downloaded name is
+    # normalised away on both sides, so "-o ./setup.sh" followed by
+    # "sh setup.sh" still matches. Implemented as a two-pass matcher
+    # (_SplitDownloadAndExecute above), not a single regex: the single
+    # regex form was quadratic in the number of download lines. G25,
+    # 2 Dec 2026.
+    ("code.split_download_and_execute_candidate", _SplitDownloadAndExecute()),
 )
 COVERAGE = {
     "live_network_capture": "not_implemented",
