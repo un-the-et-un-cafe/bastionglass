@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.17"
+VERSION = "0.1.18"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -69,6 +69,28 @@ RULES = (
     # narrowness, not a claim of full coverage. G16, 30 Nov 2026.
     ("code.encoded_payload_to_shell_candidate", re.compile(
         r"(?:\|\s*)?\bbase64\s+(?:-d|--decode)\b[^\r\n|]*\|\s*(?:sudo\s+)?(?:/(?:usr/)?bin/)?(?:sh|bash|zsh|dash)\b"
+    )),
+    # Literal credential/token posted as network data: a curl/wget data
+    # flag (-d/--data/--data-raw/--data-binary/--data-ascii/--data-urlencode,
+    # wget --post-data) whose value — quoted or unquoted — contains a known
+    # secret-token shape (sk-, GitHub ghp_/gho_/ghu_/ghs_/ghr_/github_pat_,
+    # Slack xox[baprs]-, AWS AKIA, a PEM private-key marker). This is the
+    # last uncovered half of the x03 poisoned-setup case: the pipe-to-shell
+    # half is covered by G9 and the env-dump half by G13; a literal token in
+    # "curl -d" was the remaining recorded gap. A candidate only: the rule
+    # flags the exfiltration shape, not a proven leak, and says nothing
+    # about the destination's trustworthiness. Deliberately narrow: the
+    # token must sit inside the data value, so "@file" references
+    # (curl -d @payload.json, curl -d @.env — G13 covers the secret-file
+    # case), tokens in an Authorization header, tokens in the URL, and
+    # too-short lookalikes ("sk-abc") do not fire. A literal PEM marker in
+    # the data also fires secret.private_key_marker; both findings are
+    # candidates and both are reported. G21, 2 Dec 2026.
+    ("code.credential_in_network_data_candidate", re.compile(
+        r"\b(?:curl|wget)\b[^\r\n]*?(?:-d|--data(?:-raw|-binary|-ascii|-urlencode)?|--post-data)\s*=?\s*"
+        r"(?:\"[^\r\n\"]*?(?:sk-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|ghu_[A-Za-z0-9]{20,}|ghs_[A-Za-z0-9]{20,}|ghr_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----)[^\r\n\"]*\""
+        r"|'[^\r\n']*?(?:sk-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|ghu_[A-Za-z0-9]{20,}|ghs_[A-Za-z0-9]{20,}|ghr_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----)[^\r\n']*'"
+        r"|[^\s\"'\r\n]*?(?:sk-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|ghu_[A-Za-z0-9]{20,}|ghs_[A-Za-z0-9]{20,}|ghr_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----)[^\s\r\n]*)"
     )),
 )
 COVERAGE = {

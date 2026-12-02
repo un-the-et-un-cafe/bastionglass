@@ -26,6 +26,7 @@ All named tests are in `tests/test_bastionglass.py`.
 | `code.remote_pipe_to_shell_candidate` | `test_remote_pipe_to_shell_detected`, `test_remote_pipe_to_shell_negatives`, `test_remote_pipe_to_shell_in_shell_script` |
 | `code.env_exfiltration_candidate` | `test_env_exfiltration_detected`, `test_env_exfiltration_negatives`, `test_env_exfiltration_in_shell_script` |
 | `code.encoded_payload_to_shell_candidate` | `test_encoded_payload_to_shell_detected`, `test_encoded_payload_to_shell_negatives`, `test_encoded_payload_to_shell_in_shell_script` |
+| `code.credential_in_network_data_candidate` | `test_credential_in_network_data_detected`, `test_credential_in_network_data_negatives`, `test_credential_in_network_data_in_shell_script`, `test_credential_in_network_data_private_key_overlap` |
 | No complete-detection claim | `test_obfuscated_example_is_explicit_detection_limit`, `test_no_live_visibility_claim` |
 | Sensitive path exclusion | `test_sensitive_names_rejected`, `test_workspace_broad_and_sensitive_roots_rejected`, `test_workspace_below_home_root_accepted_by_validation`, `test_workspace_home_root_and_dot_components_rejected`, `test_workspace_malformed_and_oversized_home_paths_rejected` |
 | Traversal/symlink/hardlink exclusion | `test_path_traversal_and_dotpaths_rejected`, all symlink tests, `test_hardlink_rejected` |
