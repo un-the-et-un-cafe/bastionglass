@@ -199,9 +199,12 @@ extraction step, because extracting a bundled archive is not a
 `curl`/`wget` download; the same-file shape is closed by the G41 rule
 (`code.archive_extract_and_execute_candidate`), which matches an
 extraction followed by execution of a script under the archive stem
-directory or the explicit `-C`/`-d` directory. Still missed: the chain
-split across scanned files (extraction in one file, execution in
-another), which no rule or correlation covers yet. The `\b` prefix narrowness (§3) is shared with
+directory or the explicit `-C`/`-d` directory. The chain split across
+scanned files (extraction in one file, execution in another) is now
+covered by the G43 correlation function
+(`correlate_cross_file_archive_extract_execute`), which is not yet
+wired into `scan()` — see `docs/G43-DESIGN.md` §5/§9 for the pending
+wiring review. The `\b` prefix narrowness (§3) is shared with
 G25/G29.
 
 ## 8. Tests

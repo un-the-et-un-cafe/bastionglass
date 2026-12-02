@@ -1166,6 +1166,254 @@ class Suite(unittest.TestCase):
             [{"download_file_index": 0, "execution_file_index": 2, "pairs": 1},
              {"download_file_index": 1, "execution_file_index": 2, "pairs": 1}])
 
+    def test_cross_file_archive_extract_and_execute_detected(self):
+        # G43: an archive extracted in one file and a script from the
+        # extracted tree executed in another — the shape every shipped
+        # rule misses, because the G41 matcher sees one scanned file at
+        # a time. The correlation reports file indices and a pair count
+        # only, never filenames or matching text. Both extraction forms
+        # count (tar and unzip, stem roots and explicit -C/-d
+        # directories), and file order in the manifest does not matter:
+        # a later file may extract what an earlier file runs.
+        cases = (
+            ([b"tar -xzf tool-1.2.3.tar.gz\n",
+              b"sh tool-1.2.3/install.sh\n"],
+             [{"extraction_file_index": 0, "execution_file_index": 1, "pairs": 1}]),
+            ([b"unzip tool.zip\n",
+              b"./tool/run.sh\n"],
+             [{"extraction_file_index": 0, "execution_file_index": 1, "pairs": 1}]),
+            ([b"tar -xzf tool.tar.gz -C /opt/tools\n",
+              b"bash /opt/tools/install.sh\n"],
+             [{"extraction_file_index": 0, "execution_file_index": 1, "pairs": 1}]),
+            ([b"tar -xzf tool.tar.gz\n",
+              b"chmod +x tool/install.sh && ./tool/install.sh\n"],
+             [{"extraction_file_index": 0, "execution_file_index": 1, "pairs": 1}]),
+            ([b"tar -xzf tool.tar.gz\n",
+              b"sudo /bin/bash tool/install.sh\n"],
+             [{"extraction_file_index": 0, "execution_file_index": 1, "pairs": 1}]),
+            # Two roots extracted in one file and both executed in
+            # another are one correlation with two pairs.
+            ([b"tar -xzf a-1.0.tar.gz\nunzip b.zip\n",
+              b"sh a-1.0/install.sh\nsh b/run.sh\n"],
+             [{"extraction_file_index": 0, "execution_file_index": 1, "pairs": 2}]),
+            # The same root extracted in two files and executed in a
+            # third is two correlations, one per extracting file.
+            ([b"tar -xzf tool.tar.gz\n",
+              b"sh tool/install.sh\n",
+              b"tar -xzf tool.tar.gz\n"],
+             [{"extraction_file_index": 0, "execution_file_index": 1, "pairs": 1},
+              {"extraction_file_index": 2, "execution_file_index": 1, "pairs": 1}]),
+            # Manifest order does not matter: the execution may sit in
+            # an earlier file than the extraction.
+            ([b"sh tool/install.sh\n",
+              b"tar -xzf tool.tar.gz\n"],
+             [{"extraction_file_index": 1, "execution_file_index": 0, "pairs": 1}]),
+        )
+        for files, expected in cases:
+            result = bg.correlate_cross_file_archive_extract_execute(files)
+            self.assertEqual(result["schema"], "bastionglass.cross-file-archive-correlation.v1")
+            self.assertFalse(result["correlations_capped"])
+            self.assertEqual(result["security_verdict"], "not_provided")
+            self.assertEqual(
+                [{key: item[key] for key in ("extraction_file_index", "execution_file_index", "pairs")}
+                 for item in result["correlations"]], expected)
+            for item in result["correlations"]:
+                self.assertEqual(item["classification"], "candidate_requires_review")
+
+    def test_cross_file_archive_extract_and_execute_negatives(self):
+        # An extraction alone, an execution alone, an extraction
+        # followed by an execution outside the extracted tree, by
+        # inspection only, or by a list-only command; an execution
+        # through "sh -c" or a case mismatch; a variable extraction
+        # directory (no usable root); an execution under an absolute
+        # path with intermediate components before the root (the G41
+        # narrowness): none of these is a cross-file archive
+        # extraction-and-execution of the same tree.
+        for files in (
+            [b"tar -xzf tool.tar.gz\n"],
+            [b"sh tool/install.sh\n"],
+            [b"tar -xzf tool.tar.gz\n", b"sh other/install.sh\n"],
+            [b"tar -xzf tool.tar.gz\n", b"tar -tzf tool.tar.gz\n"],
+            [b"tar -xzf tool.tar.gz\n", b"sha256sum tool/install.sh\n"],
+            [b"tar -xzf tool.tar.gz\n", b"head tool/install.sh\n"],
+            [b"tar -tzf tool.tar.gz\n", b"sh tool/install.sh\n"],
+            [b"unzip -l tool.zip\n", b"sh tool/install.sh\n"],
+            [b"tar -xzf tool.tar.gz\n", b"sh -c tool/install.sh\n"],
+            [b"tar -xzf tool.tar.gz\n", b"sh Tool/install.sh\n"],
+            [b"tar -xzf tool.tar.gz -C $DIR\n", b"sh tool/install.sh\n"],
+            [b"tar -xzf tool.tar.gz\n", b"sh /home/user/tool/install.sh\n"],
+        ):
+            result = bg.correlate_cross_file_archive_extract_execute(files)
+            self.assertEqual(result["correlations"], [], files)
+        # Extraction and execution in the SAME file is the G41 shape,
+        # not a cross-file correlation: the rule fires, the
+        # correlation stays empty.
+        files = [b"tar -xzf tool.tar.gz\nsh tool/install.sh\n"]
+        findings = bg.inspect_source(files[0])["findings"]
+        self.assertEqual([f["rule_id"] for f in findings],
+                         ["code.archive_extract_and_execute_candidate"])
+        self.assertEqual(
+            bg.correlate_cross_file_archive_extract_execute(files)["correlations"], [])
+
+    def test_cross_file_archive_longest_root_first(self):
+        # Two extractions whose stems share a prefix ("tool" and
+        # "tool-1.2.3"): an execution under the longer stem correlates
+        # with the file that extracted it, not with the file that
+        # extracted the shorter stem — the root is resolved to the
+        # extraction that actually names the executed tree.
+        files = [b"tar -xzf tool.tar.gz\n",
+                 b"tar -xzf tool-1.2.3.tar.gz\n",
+                 b"sh tool-1.2.3/install.sh\n"]
+        self.assertEqual(
+            [{key: item[key] for key in ("extraction_file_index", "execution_file_index", "pairs")}
+             for item in bg.correlate_cross_file_archive_extract_execute(files)["correlations"]],
+            [{"extraction_file_index": 1, "execution_file_index": 2, "pairs": 1}])
+        # And the shorter stem still resolves on its own execution.
+        files = [b"tar -xzf tool.tar.gz\n",
+                 b"tar -xzf tool-1.2.3.tar.gz\n",
+                 b"sh tool/install.sh\n"]
+        self.assertEqual(
+            [{key: item[key] for key in ("extraction_file_index", "execution_file_index", "pairs")}
+             for item in bg.correlate_cross_file_archive_extract_execute(files)["correlations"]],
+            [{"extraction_file_index": 0, "execution_file_index": 2, "pairs": 1}])
+
+    def test_cross_file_archive_extract_and_execute_in_shell_scripts(self):
+        # Synthetic multi-file workspace: one script extracts, the
+        # other runs a script from the extracted tree.
+        (self.project / "fetch.sh").write_text(
+            "#!/bin/sh\ntar -xzf tool-1.2.3.tar.gz\n")
+        (self.project / "run.sh").write_text("#!/bin/sh\nsh tool-1.2.3/install.sh\n")
+        result = bg.correlate_cross_file_archive_extract_execute(
+            [self.read("fetch.sh"), self.read("run.sh")])
+        self.assertEqual(
+            [{key: item[key] for key in ("extraction_file_index", "execution_file_index", "pairs")}
+             for item in result["correlations"]],
+            [{"extraction_file_index": 0, "execution_file_index": 1, "pairs": 1}])
+        # An extraction followed only by inspection in the other file
+        # does not correlate.
+        (self.project / "inspect.sh").write_text("#!/bin/sh\ntar -tzf tool-1.2.3.tar.gz\n")
+        result = bg.correlate_cross_file_archive_extract_execute(
+            [self.read("fetch.sh"), self.read("inspect.sh")])
+        self.assertEqual(result["correlations"], [])
+
+    def test_cross_file_archive_extract_and_execute_malformed_not_processed(self):
+        for files in (
+            [b"\xff", b"sh tool/install.sh\n"],
+            [b"tar -xzf tool.tar.gz\n", b"a\x00b"],
+            [b"tar -xzf tool.tar.gz\n", "sh tool/install.sh\n"],
+            "not a list",
+            [],
+            [b"sh tool/install.sh\n"] * 129,
+        ):
+            with self.assertRaises(bg.BoundaryError):
+                bg.correlate_cross_file_archive_extract_execute(files)
+        with self.assertRaises(bg.BoundaryError) as caught:
+            bg.correlate_cross_file_archive_extract_execute([])
+        self.assertEqual(str(caught.exception), "invalid_correlation")
+
+    def test_cross_file_archive_extract_and_execute_size_cap(self):
+        with self.assertRaises(bg.BoundaryError) as caught:
+            bg.correlate_cross_file_archive_extract_execute([b"a" * (bg.MAX_FILE_BYTES + 1)])
+        self.assertEqual(str(caught.exception), "file_limit")
+        with self.assertRaises(bg.BoundaryError) as caught:
+            bg.correlate_cross_file_archive_extract_execute(
+                [b"a" * bg.MAX_FILE_BYTES] * 17)
+        self.assertEqual(str(caught.exception), "file_limit")
+
+    def test_cross_file_distinct_extraction_roots_capped(self):
+        # The execution alternation is built over the union of
+        # extraction roots, so the distinct-root count is capped: a
+        # manifest naming more than MAX_CORRELATION_NAMES distinct
+        # roots is rejected instead of correlating.
+        def extractions(count):
+            return b"".join(
+                b"tar -xzf tool%d.tar.gz\n" % i for i in range(count))
+        self.assertEqual(
+            len(bg.correlate_cross_file_archive_extract_execute(
+                [extractions(bg.MAX_CORRELATION_NAMES), b"sh tool0/install.sh\n"]
+            )["correlations"]), 1)
+        with self.assertRaises(bg.BoundaryError) as caught:
+            bg.correlate_cross_file_archive_extract_execute(
+                [extractions(bg.MAX_CORRELATION_NAMES + 1), b"sh tool0/install.sh\n"])
+        self.assertEqual(str(caught.exception), "invalid_correlation")
+
+    def test_cross_file_archive_extract_and_execute_many_extractions_stay_fast(self):
+        # Two linear passes per file (one collecting extractions, one
+        # collecting executions) plus set intersection: an
+        # extraction-heavy file and a 128-file manifest must still
+        # correlate quickly.
+        raw = b"tar -xzf tool.tar.gz\n" * 2000
+        start = time.monotonic()
+        result = bg.correlate_cross_file_archive_extract_execute([raw, b"sh tool/install.sh\n"])
+        self.assertLess(time.monotonic() - start, 2.0)
+        self.assertEqual(len(result["correlations"]), 1)
+        files = [b"tar -xzf tool%d.tar.gz\n" % i for i in range(127)]
+        files.append(b"".join(b"sh tool%d/install.sh\n" % i for i in range(127)))
+        start = time.monotonic()
+        result = bg.correlate_cross_file_archive_extract_execute(files)
+        self.assertLess(time.monotonic() - start, 2.0)
+        self.assertEqual(len(result["correlations"]), 127)
+        self.assertFalse(result["correlations_capped"])
+
+    def test_cross_file_archive_correlations_capped_at_1000(self):
+        # More than MAX_CORRELATIONS distinct file pairs: the list is
+        # capped and the cap is declared, never silently truncated.
+        files = [b"tar -xzf tool%d.tar.gz\n" % i for i in range(64)]
+        execute_all = b"".join(b"sh tool%d/install.sh\n" % i for i in range(64))
+        files.extend([execute_all] * 64)
+        result = bg.correlate_cross_file_archive_extract_execute(files)
+        self.assertEqual(len(result["correlations"]), bg.MAX_CORRELATIONS)
+        self.assertTrue(result["correlations_capped"])
+
+    def test_cross_file_archive_suppressed_when_execution_file_extracts_root(self):
+        # G40 suppression, adopted for G43 from the start: a file that
+        # extracts the root itself and then runs a script under it is
+        # already covered by the G41 rule on that file — the correlation
+        # only reports pairs the rules miss.
+        files = [b"tar -xzf tool.tar.gz\n",
+                 b"tar -xzf tool.tar.gz\nsh tool/install.sh\n"]
+        self.assertEqual(
+            bg.correlate_cross_file_archive_extract_execute(files)["correlations"], [])
+        # Sensitivity control: the same extraction with an execution
+        # file that does not extract the root itself still correlates.
+        files = [b"tar -xzf tool.tar.gz\n",
+                 b"sh tool/install.sh\n"]
+        self.assertEqual(
+            [{key: item[key] for key in ("extraction_file_index", "execution_file_index", "pairs")}
+             for item in bg.correlate_cross_file_archive_extract_execute(files)["correlations"]],
+            [{"extraction_file_index": 0, "execution_file_index": 1, "pairs": 1}])
+        # A third file that only executes still correlates with each
+        # extracting file, even though the second file extracts and runs
+        # the root itself (its execution is the G41 shape, not a
+        # correlation, but the third file's execution is unexplained).
+        files = [b"tar -xzf tool.tar.gz\n",
+                 b"tar -xzf tool.tar.gz\nsh tool/install.sh\n",
+                 b"sh tool/install.sh\n"]
+        self.assertEqual(
+            [{key: item[key] for key in ("extraction_file_index", "execution_file_index", "pairs")}
+             for item in bg.correlate_cross_file_archive_extract_execute(files)["correlations"]],
+            [{"extraction_file_index": 0, "execution_file_index": 2, "pairs": 1},
+             {"extraction_file_index": 1, "execution_file_index": 2, "pairs": 1}])
+
+    def test_whole_benign_set_produces_no_cross_file_archive_correlation(self):
+        # G43: the repo's own 27-file benign set taken as one workspace
+        # produces no archive-extraction correlation — b03 extracts
+        # tool-1.2.3.tar.gz but executes nothing, and the multi-file
+        # pairs (b22+b23, b24+b25, b26+b27) inspect or run local tools
+        # only. A future benign fixture that extracts in one file and
+        # runs a script from the extracted tree in another must either
+        # stay out of the clean set or be recorded as a deliberate
+        # exception, not silently pass.
+        benign_dir = Path(bg.__file__).parent / "fixtures" / "benign"
+        # Fixture scripts only: the directory README is documentation, not
+        # a scanned fixture (it quotes rule patterns in prose).
+        names = sorted(p.name for p in benign_dir.iterdir()
+                       if p.is_file() and p.suffix in (".sh", ".py"))
+        self.assertEqual(len(names), 27)
+        raws = [(benign_dir / name).read_bytes() for name in names]
+        result = bg.correlate_cross_file_archive_extract_execute(raws)
+        self.assertEqual(result["correlations"], [])
+
     def test_scan_reports_cross_file_correlation(self):
         # G40: the correlation is wired into scan reports as a top-level
         # key. A download in one scanned file and the execution in

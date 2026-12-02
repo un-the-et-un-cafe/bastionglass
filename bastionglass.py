@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.38"
+VERSION = "0.1.39"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -909,6 +909,112 @@ def correlate_cross_file_download_execute(files):
     capped = len(correlations) > MAX_CORRELATIONS
     return {
         "schema": "bastionglass.cross-file-correlation.v1",
+        "correlations": correlations[:MAX_CORRELATIONS],
+        "correlations_capped": capped,
+        "security_verdict": "not_provided",
+    }
+
+
+def correlate_cross_file_archive_extract_execute(files):
+    """Report extraction/execution pairs split across scanned files (G43).
+
+    Design: docs/G43-DESIGN.md. The G41 matcher sees one scanned file
+    at a time, so an archive extracted in one file and a script from the
+    extracted tree executed in another is still missed by every shipped
+    rule. This function correlates the two halves across a manifest:
+    for each file it collects the extraction-tree roots implied by its
+    archive extractions (tar -x, unzip — the archive stem directory, or
+    the explicit -C/-d directory, via the same _extraction_roots helper
+    the G41 rule uses), and the roots executed in that file (a shell
+    running a script under a root, or the script executed directly at a
+    command position); a root extracted in one file and executed under
+    in a different file is one candidate pair. A candidate only: the
+    same root name in two unrelated scripts is the documented
+    false-positive cost, and a matching root is not the same archive —
+    the correlation never compares bytes or hashes, never reads a file,
+    makes no network call and spawns no subprocess. It is a pure
+    function over caller-supplied bytes (one entry per scanned file, in
+    manifest order); it is NOT wired into scan() — the G37 design §9
+    review gate applies here too, and the wiring decision is queued
+    (G40-style review). A pair is reported only when the execution
+    file does not itself extract the same root: that execution is
+    already covered by the G41 rule on that file, so the correlation
+    only reports pairs the rules miss (the suppression the G40 wiring
+    review added to the G37 correlation, adopted here from the start).
+    Correlations carry file indices and a pair count only — no
+    filenames or matching text are ever echoed, keeping the report
+    redaction invariant. Distinct extraction roots are capped at
+    MAX_CORRELATION_NAMES (4096); a manifest naming more is rejected
+    instead of correlating.
+    """
+    if not isinstance(files, list) or not 1 <= len(files) <= MAX_FILES:
+        reject("invalid_correlation")
+    total = 0
+    texts = []
+    for raw in files:
+        if not isinstance(raw, bytes):
+            reject("invalid_correlation")
+        if len(raw) > MAX_FILE_BYTES:
+            reject("file_limit")
+        total += len(raw)
+        if total > MAX_TOTAL_BYTES:
+            reject("file_limit")
+        try:
+            text = raw.decode("utf-8", errors="strict")
+        except UnicodeDecodeError:
+            reject("unsupported_encoding")
+        if "\x00" in text:
+            reject("unsupported_encoding")
+        texts.append(text)
+    roots_by = {}
+    for index, text in enumerate(texts):
+        roots = set()
+        for match in _ARCHIVE_COMMAND_RE.finditer(text):
+            roots |= _extraction_roots(match.group("cmd"))
+        for root in roots:
+            roots_by.setdefault(root, set()).add(index)
+    if len(roots_by) > MAX_CORRELATION_NAMES:
+        reject("invalid_correlation")
+    pairs = {}
+    if roots_by:
+        # The execution pattern is the G41 shape, built once over the
+        # union of extraction roots (longest-first, as in the matcher)
+        # and run over every file: a generic path capture here would
+        # let a bare shell keyword swallow the next line's real
+        # execution, the same trap the G37 correlation avoids by
+        # building its pattern from the downloaded-name union. Sharing
+        # the matcher's shape also shares its semantics, including the
+        # recorded narrownesses (an execution under an absolute path
+        # with intermediate components before the root, and execution
+        # through sh -c / source / ".", are not covered) — one
+        # documented narrowness per shape, not two behaviours.
+        roots = sorted(roots_by, key=len, reverse=True)
+        execution_re = re.compile(
+            r"(?:\b(?:sudo\s+)?(?:/(?:usr/)?bin/)?(?<![\w.])(?:sh|bash|zsh|dash)\s+(?:\./|/)?"
+            r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:\./|/)?)"
+            r"(?P<root>" + "|".join(re.escape(root) for root in roots) + r")/"
+            r"[A-Za-z0-9_][A-Za-z0-9_.\-/]*\b"
+        )
+        for index, text in enumerate(texts):
+            executed = {match.group("root") for match in execution_re.finditer(text)}
+            for root in executed:
+                # A file that extracts the root itself is already covered
+                # by the G41 rule on that file: the correlation only
+                # reports pairs the rules miss (G40 suppression, adopted
+                # for G43 from the start).
+                if index in roots_by[root]:
+                    continue
+                for source in sorted(roots_by[root]):
+                    if source != index:
+                        pairs.setdefault((source, index), set()).add(root)
+    correlations = [
+        {"extraction_file_index": extraction, "execution_file_index": execution,
+         "pairs": len(roots), "classification": "candidate_requires_review"}
+        for (extraction, execution), roots in sorted(pairs.items())
+    ]
+    capped = len(correlations) > MAX_CORRELATIONS
+    return {
+        "schema": "bastionglass.cross-file-archive-correlation.v1",
         "correlations": correlations[:MAX_CORRELATIONS],
         "correlations_capped": capped,
         "security_verdict": "not_provided",
