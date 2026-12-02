@@ -68,7 +68,7 @@ fifteen shipped rules behave as labeled on these forty-five realistic scripts;
 it is not a safety claim about any of the shapes. In particular,
 `b01`/`b02`/`b09` decode material whose content the scanner
 never inspects. The set guards against false positives; the labeled
-evaluation corpora in `corpus/v1/`–`corpus/v17/` measure precision/recall.
+evaluation corpora in `corpus/v1/`–`corpus/v18/` measure precision/recall.
 
 ## Rules for changing the set
 
