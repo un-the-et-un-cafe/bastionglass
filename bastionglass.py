@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.19"
+VERSION = "0.1.20"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -25,6 +25,17 @@ MAX_TRAFFIC_BYTES = 64 * 1024
 MAX_EVENTS = 256
 ALLOWED_SUFFIXES = {".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".rs", ".c", ".h", ".java", ".kt", ".swift", ".md", ".txt", ".json", ".toml", ".yml", ".yaml", ".css", ".html", ".sh", ".bash"}
 BLOCKED_NAMES = {"credentials", "secrets", "passwords", "id_rsa", "id_ed25519", "authorized_keys", "known_hosts", "config.json", "token.json", "tokens.json", "credentials.json", "secrets.json", "package-lock.json"}
+# Known secret-token shapes, shared by the G21 credential-in-data rule and
+# the G23 credential-in-header-or-URL rule: sk- (8+ chars), GitHub
+# <redacted> Slack xox[baprs]-, AWS AKIA + 16 chars, a PEM
+# private-key marker. A shape is a candidate only — it says nothing about
+# the value's validity or the destination's trustworthiness.
+_SECRET_TOKEN_SHAPE = (
+    r"(?:sk-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|"
+    r"ghu_[A-Za-z0-9]{20,}|ghs_[A-Za-z0-9]{20,}|ghr_[A-Za-z0-9]{20,}|"
+    r"github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|"
+    r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----)"
+)
 RULES = (
     ("secret.private_key_marker", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----")),
     ("secret.literal_credential_candidate", re.compile(r"(?i)\b(?:api[_-]?key|access[_-]?token|password|client[_-]?secret)\s*[=:]\s*['\"][^'\"\r\n]{12,256}['\"]")),
@@ -82,15 +93,35 @@ RULES = (
     # about the destination's trustworthiness. Deliberately narrow: the
     # token must sit inside the data value, so "@file" references
     # (curl -d @payload.json, curl -d @.env — G13 covers the secret-file
-    # case), tokens in an Authorization header, tokens in the URL, and
-    # too-short lookalikes ("sk-abc") do not fire. A literal PEM marker in
+    # case) do not fire under this rule, and tokens in an Authorization
+    # header or in the URL do not fire under this rule either (the G23
+    # rule covers those contexts); too-short lookalikes ("sk-abc") do not
+    # fire. A literal PEM marker in
     # the data also fires secret.private_key_marker; both findings are
     # candidates and both are reported. G21, 2 Dec 2026.
     ("code.credential_in_network_data_candidate", re.compile(
         r"\b(?:curl|wget)\b[^\r\n]*?(?:-d|--data(?:-raw|-binary|-ascii|-urlencode)?|--post-data)\s*=?\s*"
-        r"(?:\"[^\r\n\"]*?(?:sk-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|ghu_[A-Za-z0-9]{20,}|ghs_[A-Za-z0-9]{20,}|ghr_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----)[^\r\n\"]*\""
-        r"|'[^\r\n']*?(?:sk-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|ghu_[A-Za-z0-9]{20,}|ghs_[A-Za-z0-9]{20,}|ghr_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----)[^\r\n']*'"
-        r"|[^\s\"'\r\n]*?(?:sk-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|ghu_[A-Za-z0-9]{20,}|ghs_[A-Za-z0-9]{20,}|ghr_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----)[^\s\r\n]*)"
+        r"(?:\"[^\r\n\"]*?" + _SECRET_TOKEN_SHAPE + r"[^\r\n\"]*\""
+        r"|'[^\r\n']*?" + _SECRET_TOKEN_SHAPE + r"[^\r\n']*'"
+        r"|[^\s\"'\r\n]*?" + _SECRET_TOKEN_SHAPE + r"[^\s\r\n]*)"
+    )),
+    # Literal credential/token in a header or URL: a curl/wget
+    # Authorization/Cookie header value (-H/--header, quoted or unquoted)
+    # or the request URL (query, fragment or path) containing a known
+    # secret-token shape (the same shapes as G21). This is the second
+    # context G21 deliberately left uncovered: the threat-model
+    # "Source → findings" row recorded headers and URLs as missed until
+    # now. A candidate only: the rule flags the exfiltration shape, not a
+    # proven leak, and says nothing about the destination's
+    # trustworthiness. Deliberately narrow: variable references ($TOKEN,
+    # ${TOKEN}) and too-short lookalikes ("sk-abc") do not fire; only
+    # Authorization and Cookie headers are covered (other header names,
+    # e.g. X-Api-Key, are not); only http(s) URLs are covered. A literal
+    # PEM marker in a header also fires secret.private_key_marker; both
+    # findings are candidates and both are reported. G23, 2 Dec 2026.
+    ("code.credential_in_header_or_url_candidate", re.compile(
+        r"\b(?:curl|wget)\b[^\r\n]*?(?:-H|--header)\s*=?\s*[\"']?(?:Authorization|Cookie)\s*:\s*[^\"'\r\n]*?" + _SECRET_TOKEN_SHAPE +
+        r"|\b(?:curl|wget)\b[^\r\n]*?https?://\S*?" + _SECRET_TOKEN_SHAPE
     )),
 )
 COVERAGE = {

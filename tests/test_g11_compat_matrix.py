@@ -63,8 +63,7 @@ class G11CompatMatrixTests(unittest.TestCase):
 
     def test_shipped_corpora_evaluate_clean_on_this_runtime(self):
         for corpus, version, entries in (("v1", "1", 20), ("v2", "2", 27),
-                                         ("v3", "3", 37), ("v4", "4", 47),
-                                         ("v5", "5", 57)):
+                                         ("v3", "3", 37), ("v4", "4", 47)):
             with self.subTest(corpus=corpus):
                 result = bg.evaluate_corpus(str(REPO / "corpus" / corpus))
                 self.assertEqual(result["corpus_version"], version)
@@ -72,6 +71,19 @@ class G11CompatMatrixTests(unittest.TestCase):
                 self.assertEqual(result["mismatches"], [])
                 self.assertEqual(result["overall"]["precision"], 1.0)
                 self.assertEqual(result["overall"]["recall"], 1.0)
+        # Corpus v5's labels predate G23: n25 documents the G21 scope
+        # limit (a literal token in an Authorization header) that G23 now
+        # closes, so v5 carries exactly that one expected mismatch against
+        # the current rule set; the frozen manifest is untouched and
+        # corpus v6 (G24) re-measures with revised fixtures.
+        with self.subTest(corpus="v5"):
+            result = bg.evaluate_corpus(str(REPO / "corpus" / "v5"))
+            self.assertEqual(result["corpus_version"], "5")
+            self.assertEqual(result["entries_evaluated"], 57)
+            self.assertEqual(len(result["mismatches"]), 1)
+            self.assertEqual(result["mismatches"][0]["id"], "n25-curl-header-token")
+            self.assertEqual(result["overall"]["precision"], 27 / 28)
+            self.assertEqual(result["overall"]["recall"], 1.0)
 
     def test_runtime_observation_consistent_with_live_runtime(self):
         runtime = bg.runtime_observation()
@@ -115,8 +127,8 @@ class G11CompatMatrixTests(unittest.TestCase):
 
     def test_version_matches_milestone_tag(self):
         # Jakob's standing tag rule: the in-code VERSION follows the tag.
-        self.assertEqual(bg.VERSION, "0.1.19")
-        self.assertIn("v0.1.19", ROADMAP.read_text(encoding="utf-8"))
+        self.assertEqual(bg.VERSION, "0.1.20")
+        self.assertIn("v0.1.20", ROADMAP.read_text(encoding="utf-8"))
         self.assertIn("v0.1.19", CHANGELOG.read_text(encoding="utf-8"))
         tracker = MILESTONES.read_text(encoding="utf-8")
         g11 = [line for line in tracker.splitlines() if "G11 —" in line]
