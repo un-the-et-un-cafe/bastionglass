@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.44"
+VERSION = "0.1.45"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -1472,6 +1472,7 @@ def _parse_corpus_manifest(raw: bytes) -> dict:
             ("bastionglass.corpus.v12", "12"),
             ("bastionglass.corpus.v13", "13"),
             ("bastionglass.corpus.v14", "14"),
+            ("bastionglass.corpus.v15", "15"),
     }:
         reject("invalid_corpus")
     entries = value["entries"]
@@ -1502,20 +1503,20 @@ def _parse_corpus_manifest(raw: bytes) -> dict:
                 reject("invalid_corpus")
         elif keys in ({"id", "files", "category", "expected_rules", "expected_outcome", "note"},
                     {"id", "files", "category", "expected_rules", "expected_outcome", "note", "correlation"}):
-            # Multi-file entry (G39, corpus v12/v13; G45, corpus v14):
-            # the entry lists the workspace files a cross-file
-            # correlation runs over, in manifest order. The correlation
-            # is not a rule, so expected_rules must be empty and the
-            # outcome is the correlation result, not a rule set. Older
-            # corpus versions cannot carry this shape. A v14 entry may
-            # name which correlation it measures in "correlation"
-            # ("download_execute" for the G37 correlation,
+            # Multi-file entry (G39, corpus v12/v13; G45, corpus v14;
+            # G49, corpus v15): the entry lists the workspace files a
+            # cross-file correlation runs over, in manifest order. The
+            # correlation is not a rule, so expected_rules must be empty
+            # and the outcome is the correlation result, not a rule set.
+            # Older corpus versions cannot carry this shape. A v14/v15
+            # entry may name which correlation it measures in
+            # "correlation" ("download_execute" for the G37 correlation,
             # "archive_extract_execute" for the G43 one); without the
             # key it measures the G37 correlation, which is the only
             # one the frozen v12/v13 entries can name.
-            if value["version"] not in {"12", "13", "14"}:
+            if value["version"] not in {"12", "13", "14", "15"}:
                 reject("invalid_corpus")
-            if "correlation" in entry and value["version"] != "14":
+            if "correlation" in entry and value["version"] not in {"14", "15"}:
                 reject("invalid_corpus")
             if entry.get("correlation", "download_execute") not in {"download_execute", "archive_extract_execute"}:
                 reject("invalid_corpus")
@@ -1564,12 +1565,12 @@ def evaluate_corpus(corpus_dir: str) -> dict:
     entries, the list of mismatches, and the poisoned-instruction entries as
     known gaps. Fixture content is never echoed. A perfect score is a claim
     about this synthetic corpus only, never about production efficacy.
-    Multi-file entries (corpus v12/v13/v14) list the workspace files a
+    Multi-file entries (corpus v12/v13/v14/v15) list the workspace files a
     cross-file correlation runs over, in manifest order; their
     precision/recall is reported under the "correlation" key for the
     G37 download correlation and under the "archive_correlation" key
     for the G43 archive-extraction correlation, and never touches the
-    per-rule stats, because a correlation is not a rule. A v14 entry
+    per-rule stats, because a correlation is not a rule. A v14/v15 entry
     names which correlation it measures; an entry without the key
     measures the G37 correlation.
     """

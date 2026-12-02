@@ -178,7 +178,10 @@ scan surface.
 3. False-positive measurement: the measurement leg is complete on
    labeled data (G44/G47 benign multi-file fixtures pass in both manifest
    orders with sensitivity controls; G45 corpus v14 measures 15 labeled
-   pairs at precision/recall 1.0). This review additionally measured
+   pairs at precision/recall 1.0, and G49 corpus v15 adds the three
+   G47 extract/local-tool shapes as `no_correlation` archive entries,
+   so the archive correlation now measures TP 7 / TN 11 at
+   precision/recall 1.0 on labeled data). This review additionally measured
    the correlation through the wired scan path on a real multi-file
    workspace — the repo's own 39-file benign set — and it correlates
    clean: zero archive correlations (b03 extracts `tool-1.2.3.tar.gz`
@@ -229,7 +232,9 @@ command-position prefix); execution through `sh -c`, `source` / `.`
 is not covered. New: the correlation is wired into `scan()` since G46
 (see §5), and the correlation's precision/recall is measured since
 corpus v14 (G45): TP 7, TN 8, precision/recall 1.0 on the labeled
-multi-file entries.
+multi-file entries — extended since corpus v15 (G49) to TP 7, TN 11,
+precision/recall 1.0, with the three new true negatives measuring the
+G47 extract/local-tool shapes as `no_correlation` archive entries.
 The G37 correlation covers the download half only; this correlation
 covers the archive half only; a chain that splits download, extraction
 and execution across three files is covered by the two correlations
@@ -289,4 +294,8 @@ reporting of the limitation. The benign measurement leg was extended
 after the gate by G47 (2 Dec 2026, v0.1.43): three extract/local-tool
 pairs (tar stem root + data tools, unzip bundle + doc tools, explicit
 `-C` staging directory + `make -C` build check); the wired scan path
-now measures clean on the 39-file benign set.
+now measures clean on the 39-file benign set. The labeled measurement
+leg was extended by G49 (2 Dec 2026, v0.1.45): corpus v15 adds those
+same three shapes as `no_correlation` archive entries (n78–n80), so
+the archive correlation measures TP 7 / TN 11 at precision/recall 1.0
+on labeled data.
