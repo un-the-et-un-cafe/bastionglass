@@ -40,17 +40,23 @@ in the same test proves the guard is sensitive: a known-bad one-liner
 | `b25-run-local-tool.sh` | Local tool run on the data downloaded by `b24`; the executed file is the local tool, not the downloaded name — the G37 correlation must not pair this file with `b24`. |
 | `b26-download-installer.sh` | Installer downloaded under its remote name (`curl -O`) in one file; inspection happens in `b27`. No execution here, so the G29 rule must not fire. |
 | `b27-inspect-installer.sh` | First lines + version string of the installer downloaded by `b26`; inspection only, never executed — the G37 correlation must not pair this file with `b26`. |
+| `b28-extract-release.sh` | Archive extracted with `tar -xzf` in one file; inspection happens in `b29`. No execution here, so the G41 rule must not fire. |
+| `b29-inspect-extracted.sh` | Checksum + first lines + version string of the script under the tree extracted by `b28`; inspection only, never executed — the G43 cross-file archive correlation must not pair this file with `b28`. |
+| `b30-extract-bundle.sh` | Zip bundle extracted with `unzip` in one file; inspection happens in `b31`. No execution here, so the G41 rule must not fire. |
+| `b31-inspect-bundle.sh` | First lines + version string of the setup script under the tree extracted by `b30`; inspection only, never executed — the G43 correlation must not pair this file with `b30`. |
+| `b32-extract-to-opt.sh` | Archive extracted with `tar -xzf` into an explicit `-C /opt/tools` directory in one file; verification happens in `b33`. No execution here, so the G41 rule must not fire. |
+| `b33-verify-opt.sh` | Checksum + first lines of the install script under the directory extracted by `b32`; inspection only, never executed — the G43 correlation must not pair this file with `b32`. |
 
 ## What a clean scan here means — and does not mean
 
-Twenty-six of the twenty-seven fixtures scan clean; `b04` fires exactly one rule by
+Thirty-two of the thirty-three fixtures scan clean; `b04` fires exactly one rule by
 design (see the table above) — that is the documented new scope of the
 G25 rule, not a false positive. A scan of this set is a check that the
-fourteen shipped rules behave as labeled on these twenty-seven realistic scripts;
+fifteen shipped rules behave as labeled on these thirty-three realistic scripts;
 it is not a safety claim about any of the shapes. In particular,
 `b01`/`b02`/`b09` decode material whose content the scanner
 never inspects. The set guards against false positives; the labeled
-evaluation corpora in `corpus/v1/`–`corpus/v11/` measure precision/recall.
+evaluation corpora in `corpus/v1/`–`corpus/v13/` measure precision/recall.
 
 ## Rules for changing the set
 

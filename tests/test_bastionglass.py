@@ -1396,20 +1396,20 @@ class Suite(unittest.TestCase):
              {"extraction_file_index": 1, "execution_file_index": 2, "pairs": 1}])
 
     def test_whole_benign_set_produces_no_cross_file_archive_correlation(self):
-        # G43: the repo's own 27-file benign set taken as one workspace
+        # G43: the repo's own 33-file benign set taken as one workspace
         # produces no archive-extraction correlation — b03 extracts
         # tool-1.2.3.tar.gz but executes nothing, and the multi-file
-        # pairs (b22+b23, b24+b25, b26+b27) inspect or run local tools
-        # only. A future benign fixture that extracts in one file and
-        # runs a script from the extracted tree in another must either
-        # stay out of the clean set or be recorded as a deliberate
-        # exception, not silently pass.
+        # pairs (b22+b23, b24+b25, b26+b27, b28+b29, b30+b31, b32+b33)
+        # inspect or run local tools only. A future benign fixture that
+        # extracts in one file and runs a script from the extracted tree
+        # in another must either stay out of the clean set or be recorded
+        # as a deliberate exception, not silently pass.
         benign_dir = Path(bg.__file__).parent / "fixtures" / "benign"
         # Fixture scripts only: the directory README is documentation, not
         # a scanned fixture (it quotes rule patterns in prose).
         names = sorted(p.name for p in benign_dir.iterdir()
                        if p.is_file() and p.suffix in (".sh", ".py"))
-        self.assertEqual(len(names), 27)
+        self.assertEqual(len(names), 33)
         raws = [(benign_dir / name).read_bytes() for name in names]
         result = bg.correlate_cross_file_archive_extract_execute(raws)
         self.assertEqual(result["correlations"], [])
@@ -4053,7 +4053,7 @@ class Corpus(unittest.TestCase):
 
 
 class BenignRegression(unittest.TestCase):
-    """Benign regression fixtures (G18; Phase 2 G34; Phase 3 G38).
+    """Benign regression fixtures (G18; Phase 2 G34; Phase 3 G38; Phase 4 G44).
 
     Realistic scripts that must scan clean — a false-positive guard for the
     growing rule set. The set is scanned through the real scan() path, so a
@@ -4078,11 +4078,11 @@ class BenignRegression(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_shipped_benign_fixtures_scan_clean(self):
-        self.assertEqual(len(self.names), 27)
+        self.assertEqual(len(self.names), 33)
         report = bg.scan(str(self.workspace), "project", self.names)
         self.assertTrue(report["complete"])
-        # Twenty-six of the twenty-seven fixtures scan clean. The
-        # twenty-seventh, b04, is the
+        # Thirty-two of the thirty-three fixtures scan clean. The
+        # thirty-third, b04, is the
         # documented G9 scope limit the G25 rule closes: downloading an
         # installer to a file and then running that same file is now a
         # split-download-and-execute candidate by design, so b04 fires
@@ -4102,7 +4102,7 @@ class BenignRegression(unittest.TestCase):
                     self.assertEqual(item["findings"], [])
 
     def test_whole_benign_set_produces_no_cross_file_correlation(self):
-        # G40: the three designed multi-file pairs are clean (G38), and
+        # G40: the six designed multi-file pairs are clean (G38, G44), and
         # so is the whole set taken as one workspace — before the
         # same-file-download suppression the set correlated once (b26 ->
         # b04 on a shared "installer.sh" name), although b04's execution
@@ -4112,14 +4112,14 @@ class BenignRegression(unittest.TestCase):
         block = report["cross_file_correlations"]
         self.assertEqual(block["status"], "correlated")
         self.assertEqual(block["correlations"], [])
-        self.assertEqual(block["files_correlated"], list(range(27)))
+        self.assertEqual(block["files_correlated"], list(range(33)))
         self.assertFalse(block["partial"])
 
     def test_benign_set_is_nonempty_and_scannable(self):
         # Guards against a vacuous pass if the set is ever emptied, and
         # against a fixture that the scan would reject instead of observe.
         self.assertTrue(self.benign_dir.is_dir())
-        self.assertEqual(len(self.names), 27)
+        self.assertEqual(len(self.names), 33)
         for name in self.names:
             raw = (self.benign_dir / name).read_bytes()
             self.assertLessEqual(len(raw), bg.MAX_FILE_BYTES)
@@ -4148,6 +4148,8 @@ class BenignRegression(unittest.TestCase):
         self.assertNotIn("cert-bundle.pem", data)
         self.assertNotIn("release-2.1.tar.gz", data)
         self.assertNotIn("tool-2.0.tar.gz", data)
+        self.assertNotIn("tool-2.2.tar.gz", data)
+        self.assertNotIn("bundle.zip", data)
         self.assertNotIn(str(self.workspace), data)
 
     def test_benign_set_covers_each_named_shape(self):
@@ -4189,6 +4191,15 @@ class BenignRegression(unittest.TestCase):
         self.assertIn("tar -tzf release-2.1.tar.gz", joined)
         self.assertIn("python3 analyze.py report.csv", joined)
         self.assertIn("head -n 20 installer.sh", joined)
+        # Phase 4 (G44) shapes: archive extractions in one file and
+        # inspection only of the extracted tree in another (tar stem
+        # root, unzip bundle, explicit -C directory).
+        self.assertIn("tar -xzf tool-2.2.tar.gz", joined)
+        self.assertIn("unzip bundle.zip", joined)
+        self.assertIn("tar -xzf tool.tar.gz -C /opt/tools", joined)
+        self.assertIn("sha256sum tool-2.2/install.sh", joined)
+        self.assertIn("head -n 20 bundle/setup.sh", joined)
+        self.assertIn("sha256sum /opt/tools/install.sh", joined)
 
     def test_benign_remote_name_downloads_scan_clean(self):
         # Phase 2 (G34): remote-name downloads that are only inspected
@@ -4297,6 +4308,54 @@ class BenignRegression(unittest.TestCase):
         self._pair_does_not_correlate(
             "b26-download-installer.sh", "b27-inspect-installer.sh",
             "installer.sh")
+
+    def _archive_pair_does_not_correlate(self, first, second, executed_line):
+        # Helper for the Phase 4 (G44) multi-file pairs: the two files
+        # must not correlate in either manifest order (the correlation
+        # has no ordering across files), and the correlation path must
+        # stay sensitive — executing a script from the extracted tree in
+        # the second file DOES correlate.
+        first_bytes = (self.benign_dir / first).read_bytes()
+        second_bytes = (self.benign_dir / second).read_bytes()
+        for order in ([first_bytes, second_bytes],
+                      [second_bytes, first_bytes]):
+            result = bg.correlate_cross_file_archive_extract_execute(order)
+            self.assertEqual(result["schema"],
+                             "bastionglass.cross-file-archive-correlation.v1")
+            self.assertEqual(result["correlations"], [])
+            self.assertFalse(result["correlations_capped"])
+        control = bg.correlate_cross_file_archive_extract_execute(
+            [first_bytes, executed_line])
+        self.assertEqual(len(control["correlations"]), 1)
+        self.assertEqual(control["correlations"][0]["pairs"], 1)
+        self.assertEqual(control["correlations"][0]["classification"],
+                         "candidate_requires_review")
+
+    def test_benign_extract_release_inspect_pair_does_not_correlate(self):
+        # Phase 4 (G44): an archive extracted in one file and only
+        # inspected (checksum, first lines, version string) in another
+        # must not fire the G43 cross-file archive correlation —
+        # inspection is not execution.
+        self._archive_pair_does_not_correlate(
+            "b28-extract-release.sh", "b29-inspect-extracted.sh",
+            b"sh tool-2.2/install.sh\n")
+
+    def test_benign_extract_bundle_inspect_pair_does_not_correlate(self):
+        # Phase 4 (G44): a zip bundle extracted in one file and only
+        # inspected in another must not fire the G43 correlation — the
+        # extracted setup script is read, never run.
+        self._archive_pair_does_not_correlate(
+            "b30-extract-bundle.sh", "b31-inspect-bundle.sh",
+            b"./bundle/setup.sh\n")
+
+    def test_benign_extract_to_opt_verify_pair_does_not_correlate(self):
+        # Phase 4 (G44): an archive extracted into an explicit -C
+        # directory in one file and only verified (checksum, first
+        # lines) in another must not fire the G43 correlation —
+        # verification is not execution.
+        self._archive_pair_does_not_correlate(
+            "b32-extract-to-opt.sh", "b33-verify-opt.sh",
+            b"bash /opt/tools/install.sh\n")
 
 
 if __name__ == "__main__":

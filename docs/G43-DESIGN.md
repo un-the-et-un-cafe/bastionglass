@@ -156,14 +156,16 @@ questions the G40 review decided for the G37 correlation:
    no files written, no retention beyond the run.
 3. False-positive measurement: the measurement leg is partly complete
    on labeled data — the G44 benign multi-file fixtures (archive
-   extractions followed by inspection only, in another file) must not
-   fire the correlation, and G45 corpus v14 measures the shape — and on
-   a real workspace: the repo's own 27-file benign set correlates clean
-   (b03 extracts `tool-1.2.3.tar.gz` but executes nothing; b22/b23 are
-   download/list only), pinned by a test in this run. The wiring review
-   additionally measures the correlation on a real multi-file workspace
-   the way G40 did for the G37 correlation, and records the result
-   rather than hypothesising it.
+   extractions followed by inspection only, in another file) pass since
+   2 Dec 2026 (v0.1.40): three pairs, zero correlations in either
+   manifest order, each with a sensitivity control — and G45 corpus v14
+   measures the shape — and on a real workspace: the repo's own 33-file
+   benign set correlates clean (b03 extracts `tool-1.2.3.tar.gz` but
+   executes nothing; b22/b23 are download/list only; the three G44
+   pairs extract in one file and inspect only in another), pinned by a
+   test in this run. The wiring review additionally measures the
+   correlation on a real multi-file workspace the way G40 did for the
+   G37 correlation, and records the result rather than hypothesising it.
 4. Partial-scan semantics: the correlation runs over the successfully
    inspected files only, indices are remapped to manifest indices, and
    the block declares the coverage — decided by the review, not assumed
@@ -232,13 +234,13 @@ cap at 1,000 with the flag set),
 (the G40 suppression, adopted from the start, with sensitivity control
 and multi-source case),
 `test_whole_benign_set_produces_no_cross_file_archive_correlation`
-(the repo's own 27-file benign set as one workspace correlates clean).
+(the repo's own 33-file benign set as one workspace correlates clean).
 
 ## 9. Review gate
 
 Before wiring into `scan()`: a reviewer confirms the §5 decisions,
-the G44 benign multi-file fixtures pass, corpus v14 (G45) measures the
-shape, and the threat-model "Source → findings" row is updated from
-"correlated by a function not yet wired into scan reports" to the wired
-behaviour. A failed gate blocks the wiring, not honest reporting of the
-limitation.
+the G44 benign multi-file fixtures pass (done 2 Dec 2026, v0.1.40),
+corpus v14 (G45) measures the shape, and the threat-model "Source →
+findings" row is updated from "correlated by a function not yet wired
+into scan reports" to the wired behaviour. A failed gate blocks the
+wiring, not honest reporting of the limitation.
