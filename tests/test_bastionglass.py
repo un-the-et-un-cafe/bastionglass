@@ -2757,7 +2757,7 @@ class Corpus(unittest.TestCase):
 
 
 class BenignRegression(unittest.TestCase):
-    """Benign regression fixtures (G18).
+    """Benign regression fixtures (G18; Phase 2 G34).
 
     Realistic scripts that must scan clean — a false-positive guard for the
     growing rule set. The set is scanned through the real scan() path, so a
@@ -2782,10 +2782,10 @@ class BenignRegression(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_shipped_benign_fixtures_scan_clean(self):
-        self.assertEqual(len(self.names), 9)
+        self.assertEqual(len(self.names), 18)
         report = bg.scan(str(self.workspace), "project", self.names)
         self.assertTrue(report["complete"])
-        # Eight of the nine fixtures scan clean. The ninth, b04, is the
+        # Seventeen of the eighteen fixtures scan clean. The eighteenth, b04, is the
         # documented G9 scope limit the G25 rule closes: downloading an
         # installer to a file and then running that same file is now a
         # split-download-and-execute candidate by design, so b04 fires
@@ -2808,7 +2808,7 @@ class BenignRegression(unittest.TestCase):
         # Guards against a vacuous pass if the set is ever emptied, and
         # against a fixture that the scan would reject instead of observe.
         self.assertTrue(self.benign_dir.is_dir())
-        self.assertEqual(len(self.names), 9)
+        self.assertEqual(len(self.names), 18)
         for name in self.names:
             raw = (self.benign_dir / name).read_bytes()
             self.assertLessEqual(len(raw), bg.MAX_FILE_BYTES)
@@ -2832,6 +2832,8 @@ class BenignRegression(unittest.TestCase):
         report = bg.scan(str(self.workspace), "project", self.names)
         data = json.dumps(report)
         self.assertNotIn("tool-1.2.3.tar.gz", data)
+        self.assertNotIn("release.tar.gz", data)
+        self.assertNotIn("report.csv", data)
         self.assertNotIn("cert-bundle.pem", data)
         self.assertNotIn(str(self.workspace), data)
 
@@ -2852,6 +2854,66 @@ class BenignRegression(unittest.TestCase):
             any("base64 -d" in text and ("| grep" in text or "| jq" in text)
                 for text in texts.values()),
             "no fixture exercises a local-only decode pipeline")
+        # Phase 2 (G34) shapes: remote-name downloads that are only
+        # inspected, header-bearing curl with variable references, and a
+        # library fetch with a variable-derived header.
+        self.assertIn("curl -fsSL -O", joined)
+        self.assertIn("wget -q https://", joined)
+        self.assertIn("-H \"Authorization: Bearer $", joined)
+        self.assertIn("-H \"X-Api-Key: $", joined)
+        self.assertIn("urllib.request", joined)
+        self.assertTrue(
+            any("tar -tzf" in text or "sha256sum" in text
+                for text in texts.values()),
+            "no fixture inspects a remote-name download without executing it")
+
+    def test_benign_remote_name_downloads_scan_clean(self):
+        # Phase 2 (G34): remote-name downloads that are only inspected
+        # (listed, checksummed) must not fire the G29 rule — the rule
+        # fires only when the downloaded file is later executed.
+        names = ["b10-remote-name-download-inspect.sh",
+                 "b11-remote-name-download-verify.sh"]
+        report = bg.scan(str(self.workspace), "project", names)
+        self.assertTrue(report["complete"])
+        self.assertEqual(report["candidate_findings"], 0)
+        for item in report["files"]:
+            self.assertEqual(item["findings"], [])
+
+    def test_benign_header_bearing_curl_uses_variables_only(self):
+        # Phase 2 (G34): Authorization/Cookie and other-header values
+        # that are variable references (or plain non-token values) must
+        # not fire the G23/G27 rules — both require a literal token shape.
+        names = ["b12-auth-header-variable.sh",
+                 "b13-other-header-variable.sh",
+                 "b15-diagnostic-headers.sh",
+                 "b17-wget-header-variable.sh"]
+        report = bg.scan(str(self.workspace), "project", names)
+        self.assertTrue(report["complete"])
+        self.assertEqual(report["candidate_findings"], 0)
+        for item in report["files"]:
+            self.assertEqual(item["findings"], [])
+
+    def test_benign_data_payloads_carry_no_literal_token(self):
+        # Phase 2 (G34): curl data payloads with variable references or
+        # plain JSON must not fire the G21 rule — it requires a literal
+        # token shape inside the data value.
+        names = ["b14-post-variable-payload.sh",
+                 "b16-post-plain-json.sh"]
+        report = bg.scan(str(self.workspace), "project", names)
+        self.assertTrue(report["complete"])
+        self.assertEqual(report["candidate_findings"], 0)
+        for item in report["files"]:
+            self.assertEqual(item["findings"], [])
+
+    def test_benign_python_header_fetch_scans_clean(self):
+        # Phase 2 (G34): a library fetch with a variable-derived
+        # Authorization header must not fire the header rules — they
+        # match curl/wget invocations only.
+        report = bg.scan(str(self.workspace), "project",
+                         ["b18-fetch-with-header.py"])
+        self.assertTrue(report["complete"])
+        self.assertEqual(report["candidate_findings"], 0)
+        self.assertEqual(report["files"][0]["findings"], [])
 
 
 if __name__ == "__main__":
