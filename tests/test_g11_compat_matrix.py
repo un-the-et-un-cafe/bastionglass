@@ -147,36 +147,51 @@ class G11CompatMatrixTests(unittest.TestCase):
             self.assertEqual(result["overall"]["precision"], 27 / 29)
             self.assertEqual(result["overall"]["recall"], 1.0)
         # Corpus v8 (G28) re-measures n29 with a revised label and adds
-        # ten fixtures for the G27 rule; its labels predate G29, and one
-        # of them is the scope limit G29 closes: n35 documents a curl -O
-        # remote-name download-then-run as a negative for the G25
-        # explicit-output rule, so v8 carries exactly that one expected
-        # mismatch against the current rule set; the frozen manifest is
-        # untouched and corpus v9 (G30) re-measured n35 the same way.
+        # ten fixtures for the G27 rule; its labels predate G29 and G31,
+        # and two of them are scope limits those runs close: n35
+        # documents a curl -O remote-name download-then-run as a
+        # negative for the G25 explicit-output rule, and n40 documents
+        # a token under a lowercase authorization: header as a negative
+        # for both header rules, so v8 carries exactly those two expected
+        # mismatches against the current rule set; the frozen manifest is
+        # untouched and corpus v9 (G30) re-measured n35 the same way,
+        # while corpus v10 (G32) re-measures n40 the same way.
         # Thirteen rules have defined per-rule rates in v8.
         with self.subTest(corpus="v8"):
             result = bg.evaluate_corpus(str(REPO / "corpus" / "v8"))
             self.assertEqual(result["corpus_version"], "8")
             self.assertEqual(result["entries_evaluated"], 87)
-            self.assertEqual(len(result["mismatches"]), 1)
+            self.assertEqual(len(result["mismatches"]), 2)
             self.assertEqual(result["mismatches"][0]["id"], "n35-curl-remote-name-form")
             self.assertEqual(result["mismatches"][0]["actual"],
                              ["code.split_download_and_execute_remote_name_candidate"])
+            self.assertEqual(result["mismatches"][1]["id"], "n40-curl-header-lowercase-authorization")
+            self.assertEqual(result["mismatches"][1]["actual"],
+                             ["code.credential_in_header_or_url_candidate"])
             self.assertEqual(result["overall"]["true_positives"], 49)
-            self.assertEqual(result["overall"]["false_positives"], 1)
-            self.assertEqual(result["overall"]["precision"], 49 / 50)
+            self.assertEqual(result["overall"]["false_positives"], 2)
+            self.assertEqual(result["overall"]["precision"], 49 / 51)
             self.assertEqual(result["overall"]["recall"], 1.0)
         # Corpus v9 (G30) re-measures n35 with a revised label and adds
-        # ten fixtures for the G29 rule; all fourteen rules now have
-        # defined per-rule rates, so v9 evaluates clean on this runtime.
+        # ten fixtures for the G29 rule; its labels predate G31, and one
+        # of them is the scope limit G31 closes: n40 documents a token
+        # under a lowercase authorization: header as a negative for both
+        # header rules, so v9 carries exactly that one expected mismatch
+        # against the current rule set; the frozen manifest is untouched
+        # and corpus v10 (G32) re-measures n40 the same way. All fourteen
+        # rules now have defined per-rule rates, and the G23 rule's
+        # per-rule precision is 7/8 on that one firing.
         with self.subTest(corpus="v9"):
             result = bg.evaluate_corpus(str(REPO / "corpus" / "v9"))
             self.assertEqual(result["corpus_version"], "9")
             self.assertEqual(result["entries_evaluated"], 97)
-            self.assertEqual(result["mismatches"], [])
+            self.assertEqual(len(result["mismatches"]), 1)
+            self.assertEqual(result["mismatches"][0]["id"], "n40-curl-header-lowercase-authorization")
+            self.assertEqual(result["mismatches"][0]["actual"],
+                             ["code.credential_in_header_or_url_candidate"])
             self.assertEqual(result["overall"]["true_positives"], 56)
-            self.assertEqual(result["overall"]["false_positives"], 0)
-            self.assertEqual(result["overall"]["precision"], 1.0)
+            self.assertEqual(result["overall"]["false_positives"], 1)
+            self.assertEqual(result["overall"]["precision"], 56 / 57)
             self.assertEqual(result["overall"]["recall"], 1.0)
 
     def test_runtime_observation_consistent_with_live_runtime(self):
@@ -221,8 +236,8 @@ class G11CompatMatrixTests(unittest.TestCase):
 
     def test_version_matches_milestone_tag(self):
         # Jakob's standing tag rule: the in-code VERSION follows the tag.
-        self.assertEqual(bg.VERSION, "0.1.27")
-        self.assertIn("v0.1.27", ROADMAP.read_text(encoding="utf-8"))
+        self.assertEqual(bg.VERSION, "0.1.28")
+        self.assertIn("v0.1.28", ROADMAP.read_text(encoding="utf-8"))
         self.assertIn("v0.1.19", CHANGELOG.read_text(encoding="utf-8"))
         tracker = MILESTONES.read_text(encoding="utf-8")
         g11 = [line for line in tracker.splitlines() if "G11 —" in line]

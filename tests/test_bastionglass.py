@@ -423,6 +423,39 @@ class Suite(unittest.TestCase):
             self.assertEqual(findings[0]["classification"], "candidate_requires_review")
             self.assertEqual(findings[0]["matches"], 1)
 
+    def test_credential_in_header_case_insensitive_detected(self):
+        # G31: the G23 header-name match is case-insensitive (HTTP
+        # header names are case-insensitive), so a literal token under
+        # a lowercase or mixed-case Authorization/Cookie header fires
+        # the G23 rule — the narrowness G27 documented is closed. The
+        # G27 rule's Authorization/Cookie exclusion is case-insensitive
+        # too, so these fire G23 only, never G27.
+        sk = b"sk-" + b"abcdefghij1234567890abcdef12"
+        ghp = b"ghp_" + b"abcdefghij1234567890abcdefghij12"
+        xoxb = b"xoxb-" + b"1234567890ab"
+        for raw in (
+            b"curl -s -H \"authorization: Bearer " + sk + b"\" https://example.invalid/api\n",
+            b"curl -s -H 'cookie: session=" + ghp + b"' https://example.invalid/x\n",
+            b"curl -s --header=\"AuThorization: Bearer " + sk + b"\" https://example.invalid/x\n",
+            b"wget --header=\"CoOkIe: auth=" + xoxb + b"\" https://example.invalid/x\n",
+            b"curl -s -H \"AUTHORIZATION: Bearer " + sk + b"\" https://example.invalid/x\n",
+            b"curl -s -H \"COOKIE: session=" + sk + b"\" https://example.invalid/x\n",
+        ):
+            findings = bg.inspect_source(raw)["findings"]
+            self.assertEqual([f["rule_id"] for f in findings], ["code.credential_in_header_or_url_candidate"])
+            self.assertEqual(findings[0]["classification"], "candidate_requires_review")
+            self.assertEqual(findings[0]["matches"], 1)
+
+    def test_credential_in_header_case_insensitive_in_shell_script(self):
+        sk = b"sk-" + b"abcdefghij1234567890abcdef12"
+        (self.project / "lowercase-auth.sh").write_text(
+            "#!/bin/sh\ncurl -s -H \"authorization: Bearer " + sk.decode() + "\" https://example.invalid/api\n")
+        report = self.scan(["lowercase-auth.sh"])
+        self.assertTrue(report["complete"])
+        self.assertEqual(report["candidate_findings"], 1)
+        self.assertEqual(report["files"][0]["findings"][0]["rule_id"],
+                         "code.credential_in_header_or_url_candidate")
+
     def test_credential_in_header_or_url_negatives(self):
         # A variable reference, a too-short lookalike, a token with no
         # curl/wget invocation, a token posted as data (the G21 rule's
@@ -520,13 +553,18 @@ class Suite(unittest.TestCase):
             findings = bg.inspect_source(raw)["findings"]
             self.assertEqual([f["rule_id"] for f in findings],
                              ["code.credential_in_header_or_url_candidate"])
-        # A lowercase "authorization:" header fires neither rule: the G23
-        # header-name match is case-sensitive and the G27 exclusion is
-        # case-insensitive — a documented narrowness, not a claim of full
-        # coverage.
+        # A lowercase "authorization:" header fires the G23 rule, not
+        # this one: the G23 header-name match is case-insensitive
+        # since G31, while the G27 Authorization/Cookie exclusion is
+        # case-insensitive too — so it fires G23 only, never G27.
         findings = bg.inspect_source(
             b"curl -s -H \"authorization: Bearer " + sk + b"\" https://example.invalid/x\n")["findings"]
-        self.assertEqual(findings, [])
+        self.assertEqual([f["rule_id"] for f in findings],
+                         ["code.credential_in_header_or_url_candidate"])
+        findings = bg.inspect_source(
+            b"curl -s -H \"cookie: session=" + sk + b"\" https://example.invalid/x\n")["findings"]
+        self.assertEqual([f["rule_id"] for f in findings],
+                         ["code.credential_in_header_or_url_candidate"])
         # A token posted as data fires the G21 rule, not this one.
         findings = bg.inspect_source(
             b"curl -d \"token=" + sk + b"\" https://example.invalid/x\n")["findings"]
@@ -2058,29 +2096,37 @@ class Corpus(unittest.TestCase):
         self.assertEqual(result["schema"], "bastionglass.corpus-evaluation.v1")
         self.assertEqual(result["corpus_version"], "8")
         self.assertEqual(result["entries_evaluated"], 87)
-        # v8's labels predate G29, and one of them is the scope limit
-        # G29 closes: n35 documents a curl -O remote-name download-then-
-        # run as a negative for the G25 explicit-output rule, so against
-        # the current rule set it is the single expected mismatch — the
-        # frozen manifest is untouched; corpus v9 (G30) re-measured n35
-        # with revised fixtures.
-        self.assertEqual(len(result["mismatches"]), 1)
+        # v8's labels predate G29 and G31, and two of them are scope
+        # limits those runs close: n35 documents a curl -O remote-name
+        # download-then-run as a negative for the G25 explicit-output
+        # rule, and n40 documents a token under a lowercase
+        # authorization: header as a negative for both header rules, so
+        # against the current rule set they are the two expected
+        # mismatches — the frozen manifest is untouched; corpus v9
+        # (G30) re-measured n35 with revised fixtures, and corpus v10
+        # (G32) re-measures n40 the same way.
+        self.assertEqual(len(result["mismatches"]), 2)
         self.assertEqual(result["mismatches"][0]["id"], "n35-curl-remote-name-form")
         self.assertEqual(result["mismatches"][0]["expected"], [])
         self.assertEqual(result["mismatches"][0]["actual"],
                          ["code.split_download_and_execute_remote_name_candidate"])
+        self.assertEqual(result["mismatches"][1]["id"], "n40-curl-header-lowercase-authorization")
+        self.assertEqual(result["mismatches"][1]["expected"], [])
+        self.assertEqual(result["mismatches"][1]["actual"],
+                         ["code.credential_in_header_or_url_candidate"])
         self.assertEqual(result["overall"]["true_positives"], 49)
-        self.assertEqual(result["overall"]["false_positives"], 1)
+        self.assertEqual(result["overall"]["false_positives"], 2)
         self.assertEqual(result["overall"]["false_negatives"], 0)
-        self.assertEqual(result["overall"]["precision"], 49 / 50)
+        self.assertEqual(result["overall"]["precision"], 49 / 51)
         self.assertEqual(result["overall"]["recall"], 1.0)
         # Thirteen rules have defined per-rule rates here (the G27
         # credential-in-other-header rule's were null in v1, v2, v3, v4,
         # v5, v6 and v7); the G27 rule fires on p35-p39 plus the revised
         # n29 label (TP 6), the G23 rule fires on p25-p29 plus n25 and
-        # n39 (TP 7), the G21 rule fires on p20-p24 plus n30 and n41
-        # (TP 7), and the private-key rule fires on p01, p24 and p39
-        # (TP 3). The G25 rule still fires on p30-p34 plus n11 (TP 6).
+        # n39 (TP 7) plus the n40 mismatch (FP 1, precision 7/8), the
+        # G21 rule fires on p20-p24 plus n30 and n41 (TP 7), and the
+        # private-key rule fires on p01, p24 and p39 (TP 3). The G25
+        # rule still fires on p30-p34 plus n11 (TP 6).
         # The G29 rule has no fixture in v8 — its single firing is the
         # n35 mismatch above (FP 1, precision 0.0, recall undefined);
         # its per-rule rates are defined in corpus v9 (G30).
@@ -2093,6 +2139,13 @@ class Corpus(unittest.TestCase):
                     self.assertEqual(metrics["precision"], 0.0)
                     self.assertIsNone(metrics["recall"])
                     continue
+                if rule_id == "code.credential_in_header_or_url_candidate":
+                    self.assertEqual(metrics["true_positives"], 7)
+                    self.assertEqual(metrics["false_positives"], 1)
+                    self.assertEqual(metrics["false_negatives"], 0)
+                    self.assertEqual(metrics["precision"], 7 / 8)
+                    self.assertEqual(metrics["recall"], 1.0)
+                    continue
                 self.assertEqual(metrics["precision"], 1.0)
                 self.assertEqual(metrics["recall"], 1.0)
         other = result["per_rule"]["code.credential_in_other_header_candidate"]
@@ -2101,8 +2154,10 @@ class Corpus(unittest.TestCase):
         self.assertEqual(other["false_negatives"], 0)
         header = result["per_rule"]["code.credential_in_header_or_url_candidate"]
         self.assertEqual(header["true_positives"], 7)
-        self.assertEqual(header["false_positives"], 0)
+        self.assertEqual(header["false_positives"], 1)
         self.assertEqual(header["false_negatives"], 0)
+        self.assertEqual(header["precision"], 7 / 8)
+        self.assertEqual(header["recall"], 1.0)
         credential = result["per_rule"]["code.credential_in_network_data_candidate"]
         self.assertEqual(credential["true_positives"], 7)
         self.assertEqual(credential["false_positives"], 0)
@@ -2143,11 +2198,21 @@ class Corpus(unittest.TestCase):
         self.assertEqual(result["schema"], "bastionglass.corpus-evaluation.v1")
         self.assertEqual(result["corpus_version"], "9")
         self.assertEqual(result["entries_evaluated"], 97)
-        self.assertEqual(result["mismatches"], [])
+        # v9's labels predate G31, and one of them is the scope limit
+        # G31 closes: n40 documents a token under a lowercase
+        # authorization: header as a negative for both header rules, so
+        # against the current rule set it is the single expected
+        # mismatch — the frozen manifest is untouched; corpus v10
+        # (G32) re-measures n40 with a revised label.
+        self.assertEqual(len(result["mismatches"]), 1)
+        self.assertEqual(result["mismatches"][0]["id"], "n40-curl-header-lowercase-authorization")
+        self.assertEqual(result["mismatches"][0]["expected"], [])
+        self.assertEqual(result["mismatches"][0]["actual"],
+                         ["code.credential_in_header_or_url_candidate"])
         self.assertEqual(result["overall"]["true_positives"], 56)
-        self.assertEqual(result["overall"]["false_positives"], 0)
+        self.assertEqual(result["overall"]["false_positives"], 1)
         self.assertEqual(result["overall"]["false_negatives"], 0)
-        self.assertEqual(result["overall"]["precision"], 1.0)
+        self.assertEqual(result["overall"]["precision"], 56 / 57)
         self.assertEqual(result["overall"]["recall"], 1.0)
         # All fourteen rules have defined per-rule rates here (the G29
         # split-download-and-execute remote-name rule's were null in v1,
@@ -2155,11 +2220,19 @@ class Corpus(unittest.TestCase):
         # plus the revised n35 label (TP 6), the G25 rule fires on
         # p30-p34 plus n11 and n45 (TP 7), the G27 rule fires on p35-p39
         # plus the revised n29 label (TP 6), the G23 rule fires on
-        # p25-p29 plus n25 and n39 (TP 7), the G21 rule fires on p20-p24
-        # plus n30 and n41 (TP 7), and the private-key rule fires on
-        # p01, p24 and p39 (TP 3).
+        # p25-p29 plus n25 and n39 (TP 7) plus the n40 mismatch (FP 1,
+        # precision 7/8), the G21 rule fires on p20-p24 plus n30 and
+        # n41 (TP 7), and the private-key rule fires on p01, p24 and
+        # p39 (TP 3).
         for rule_id, metrics in result["per_rule"].items():
             with self.subTest(rule=rule_id):
+                if rule_id == "code.credential_in_header_or_url_candidate":
+                    self.assertEqual(metrics["true_positives"], 7)
+                    self.assertEqual(metrics["false_positives"], 1)
+                    self.assertEqual(metrics["false_negatives"], 0)
+                    self.assertEqual(metrics["precision"], 7 / 8)
+                    self.assertEqual(metrics["recall"], 1.0)
+                    continue
                 self.assertEqual(metrics["precision"], 1.0)
                 self.assertEqual(metrics["recall"], 1.0)
         remote = result["per_rule"]["code.split_download_and_execute_remote_name_candidate"]
@@ -2176,8 +2249,10 @@ class Corpus(unittest.TestCase):
         self.assertEqual(other["false_negatives"], 0)
         header = result["per_rule"]["code.credential_in_header_or_url_candidate"]
         self.assertEqual(header["true_positives"], 7)
-        self.assertEqual(header["false_positives"], 0)
+        self.assertEqual(header["false_positives"], 1)
         self.assertEqual(header["false_negatives"], 0)
+        self.assertEqual(header["precision"], 7 / 8)
+        self.assertEqual(header["recall"], 1.0)
         credential = result["per_rule"]["code.credential_in_network_data_candidate"]
         self.assertEqual(credential["true_positives"], 7)
         self.assertEqual(credential["false_positives"], 0)

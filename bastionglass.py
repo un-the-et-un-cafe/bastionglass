@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.27"
+VERSION = "0.1.28"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -266,11 +266,15 @@ RULES = (
     # trustworthiness. Deliberately narrow: variable references ($TOKEN,
     # ${TOKEN}) and too-short lookalikes ("sk-abc") do not fire; only
     # Authorization and Cookie headers are covered (other header names,
-    # e.g. X-Api-Key, are covered by the G27 rule); only http(s) URLs are covered. A literal
-    # PEM marker in a header also fires secret.private_key_marker; both
-    # findings are candidates and both are reported. G23, 2 Dec 2026.
+    # e.g. X-Api-Key, are covered by the G27 rule); only http(s) URLs are covered. The
+    # Authorization/Cookie header-name match is case-insensitive (HTTP
+    # header names are case-insensitive), so a lowercase "authorization:"
+    # header fires this rule (G31, 2 Dec 2026 — it previously fired
+    # neither rule). A literal PEM marker in a header also fires
+    # secret.private_key_marker; both findings are candidates and both
+    # are reported. G23, 2 Dec 2026.
     ("code.credential_in_header_or_url_candidate", re.compile(
-        r"\b(?:curl|wget)\b[^\r\n]*?(?:-H|--header)\s*=?\s*[\"']?(?:Authorization|Cookie)\s*:\s*[^\"'\r\n]*?" + _SECRET_TOKEN_SHAPE +
+        r"\b(?:curl|wget)\b[^\r\n]*?(?:-H|--header)\s*=?\s*[\"']?(?i:Authorization|Cookie)\s*:\s*[^\"'\r\n]*?" + _SECRET_TOKEN_SHAPE +
         r"|\b(?:curl|wget)\b[^\r\n]*?https?://\S*?" + _SECRET_TOKEN_SHAPE
     )),
     # Split download-and-execute: a remote fetch saved to a file (curl -o /
@@ -332,12 +336,11 @@ RULES = (
     # Deliberately narrow: variable references ($TOKEN, ${TOKEN}) and
     # too-short lookalikes do not fire; the Authorization/Cookie
     # exclusion is case-insensitive (HTTP header names are
-    # case-insensitive), while the G23 rule's own header-name match is
-    # case-sensitive, so a lowercase "authorization:" header fires
-    # neither rule — a documented narrowness, not a claim of full
-    # coverage. A literal PEM marker in another header also fires
-    # secret.private_key_marker; both findings are candidates and both
-    # are reported. G27, 2 Dec 2026.
+    # case-insensitive), and the G23 rule's own header-name match is
+    # case-insensitive too (G31), so a lowercase "authorization:"
+    # header fires the G23 rule, not this one. A literal PEM marker in
+    # another header also fires secret.private_key_marker; both findings
+    # are candidates and both are reported. G27, 2 Dec 2026.
     ("code.credential_in_other_header_candidate", re.compile(
         r"\b(?:curl|wget)\b[^\r\n]*?(?:-H|--header)\s*=?\s*[\"']?(?!(?i:Authorization|Cookie)\s*:)[A-Za-z][A-Za-z0-9_-]*\s*:\s*[^\"'\r\n]*?" + _SECRET_TOKEN_SHAPE
     )),
