@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.25"
+VERSION = "0.1.26"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -47,6 +47,36 @@ _SPLIT_DOWNLOAD_RE = re.compile(
     r"(?:\./|/)?([A-Za-z0-9_][A-Za-z0-9_.\-/]*)"
 )
 
+# Remote-name downloads: curl -O/--remote-name saves under the URL's last
+# path segment, and plain wget with no -O/--output-document does the same.
+# The URL token excludes shell metacharacters (;, &, |, <, >, )) so a
+# same-line "&& sh setup.sh" does not get glued onto the URL; the query
+# and fragment are stripped when the local name is derived (G29).
+_SPLIT_DOWNLOAD_REMOTE_NAME_RE = re.compile(
+    r"\b(?:curl\b[^\r\n]*?\s(?:-O|--remote-name)(?![-\w])"
+    r"|wget\b(?![^\r\n]*?\s(?:--output-document|-O)(?![-\w]))[^\r\n]*?)"
+    r"\s+[\"']?(https?://[^\s\"'\r\n;&|<>)]+)[\"']?"
+)
+
+
+def _remote_name_from_url(url):
+    """Local filename a remote-name download saves under, or None.
+
+    The name is the URL's last path segment with any query or fragment
+    stripped. A URL with no path segment (host only, or a trailing slash)
+    has no local name, and a segment outside the plain filename set
+    (URL-encoded or otherwise unusual names) is not covered — both are
+    documented narrownesses, not claims of full coverage.
+    """
+    path = url.split("?", 1)[0].split("#", 1)[0]
+    rest = path.split("://", 1)[1] if "://" in path else path
+    if "/" not in rest:
+        return None
+    name = rest.rsplit("/", 1)[1]
+    if not name or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.\-]*", name):
+        return None
+    return name
+
 
 class _SplitDownloadAndExecute:
     """Two-pass matcher for the split download-and-execute rule (G25).
@@ -75,8 +105,13 @@ class _SplitDownloadAndExecute:
         if not downloads:
             return
         names = sorted({m.group(1) for m in downloads}, key=len, reverse=True)
+        # The (?<![\w.]) guard keeps the shell keyword from matching
+        # inside a filename: without it, the "sh" in "setup.sh" followed
+        # by a newline and "./setup.sh" would match as a shell invocation
+        # and swallow the real execution (the false match starts inside
+        # the download line, so the merge below would skip it).
         execution_re = re.compile(
-            r"(?:\b(?:sudo\s+)?(?:/(?:usr/)?bin/)?(?:sh|bash|zsh|dash)\s+(?:\./|/)?"
+            r"(?:\b(?:sudo\s+)?(?:/(?:usr/)?bin/)?(?<![\w.])(?:sh|bash|zsh|dash)\s+(?:\./|/)?"
             r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:\./|/)?)"
             r"(?P<name>" + "|".join(re.escape(n) for n in names) + r")\b"
         )
@@ -91,6 +126,61 @@ class _SplitDownloadAndExecute:
                 exec_idx += 1
             for start, end, name in executions[exec_idx:]:
                 if name == download.group(1):
+                    yield download
+                    resume_after = end
+                    break
+
+
+class _SplitDownloadAndExecuteRemoteName:
+    """Two-pass matcher for the split download-and-execute remote-name rule (G29).
+
+    The remote-name sibling of the G25 shape: ``curl -O``/``--remote-name``
+    and plain ``wget`` with no ``-O`` save under the URL's last path segment,
+    so the local name is implicit in the command rather than named by it —
+    the G25 rule's documented scope limit. The matcher reuses the G25
+    two-pass shape (one linear pass collecting downloads, one collecting
+    executions of the derived names, then a merge), so scan time stays
+    linear in file size and the same quadratic-regex trap is avoided: a
+    download whose URL has no usable local name (host only, trailing slash,
+    URL-encoded segment) contributes no name and is skipped, never matched
+    against a guessed name. It keeps the RULES contract (a ``finditer``
+    method over the same bounded UTF-8 text, no imports, no file reads,
+    no network calls, no subprocess use) and mirrors ``re.finditer``
+    non-overlapping semantics: after a download is matched to its
+    execution, scanning resumes after that execution.
+    """
+
+    def finditer(self, text):
+        downloads = []
+        for match in _SPLIT_DOWNLOAD_REMOTE_NAME_RE.finditer(text):
+            name = _remote_name_from_url(match.group(1))
+            if name is not None:
+                downloads.append((match, name))
+        if not downloads:
+            return
+        names = sorted({name for _, name in downloads}, key=len, reverse=True)
+        # The (?<![\w.]) guard keeps the shell keyword from matching
+        # inside a filename: without it, the "sh" in "setup.sh" followed
+        # by a newline and "./setup.sh" would match as a shell invocation
+        # and swallow the real execution (the false match starts inside
+        # the download line, so the merge below would skip it). Same
+        # guard as the G25 matcher above.
+        execution_re = re.compile(
+            r"(?:\b(?:sudo\s+)?(?:/(?:usr/)?bin/)?(?<![\w.])(?:sh|bash|zsh|dash)\s+(?:\./|/)?"
+            r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:\./|/)?)"
+            r"(?P<name>" + "|".join(re.escape(n) for n in names) + r")\b"
+        )
+        executions = [(m.start(), m.end(), m.group("name"))
+                      for m in execution_re.finditer(text)]
+        resume_after = 0
+        exec_idx = 0
+        for download, name in downloads:
+            if download.start() < resume_after:
+                continue
+            while exec_idx < len(executions) and executions[exec_idx][0] < download.end():
+                exec_idx += 1
+            for start, end, executed in executions[exec_idx:]:
+                if executed == name:
                     yield download
                     resume_after = end
                     break
@@ -195,8 +285,8 @@ RULES = (
     # and execution across two Bash calls. A candidate only: legitimate
     # installers download-then-run too, and the rule says nothing about
     # the URL's trustworthiness. Deliberately narrow: the download must
-    # name the file explicitly (curl's -O remote-name form is not
-    # covered — the local name comes from the URL, not the command), and
+    # name the file explicitly (curl's -O remote-name form is covered by
+    # the G29 rule, not this one), and
     # the execution must name the same file in the same scanned file, so
     # a download alone, an execution alone, and downloading one file
     # while running another do not fire; the direct-execution branch
@@ -209,6 +299,27 @@ RULES = (
     # regex form was quadratic in the number of download lines. G25,
     # 2 Dec 2026.
     ("code.split_download_and_execute_candidate", _SplitDownloadAndExecute()),
+    # Split download-and-execute, remote-name form: a remote fetch saved
+    # under the remote name (curl -O/--remote-name, or plain wget with
+    # no -O/--output-document) in the same file as a later execution of
+    # that same file — a shell running it, or the file executed directly,
+    # with an optional "chmod +x" step in between. This closes the scope
+    # limit G25 deliberately left open: the threat-model "Source →
+    # findings" row recorded curl -O remote-name downloads as missed
+    # until now. A candidate only: legitimate installers download-then-
+    # run too, and the rule says nothing about the URL's
+    # trustworthiness. Deliberately narrow: the URL must be http(s) and
+    # its last path segment must be a plain filename (query and fragment
+    # are stripped; a host-only URL, a trailing slash, or a URL-encoded
+    # segment has no usable local name and does not fire); options
+    # between -O and the URL, curl --remote-name-all, and curl -OJ are
+    # not covered; the execution must name the same file in the same
+    # scanned file, so a download alone, an execution alone, and
+    # downloading one file while running another do not fire. Implemented
+    # as a two-pass matcher (_SplitDownloadAndExecuteRemoteName above),
+    # not a single regex: the single regex form was quadratic in the
+    # number of download lines. G29, 2 Dec 2026.
+    ("code.split_download_and_execute_remote_name_candidate", _SplitDownloadAndExecuteRemoteName()),
     # Literal credential/token under another header name: a curl/wget
     # header (-H/--header, quoted or unquoted) whose name is not
     # Authorization or Cookie and whose value contains a known
