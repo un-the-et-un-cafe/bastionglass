@@ -1574,6 +1574,9 @@ class Corpus(unittest.TestCase):
     def shipped_corpus_v9(self):
         return str(Path(bg.__file__).parent / "corpus" / "v9")
 
+    def shipped_corpus_v10(self):
+        return str(Path(bg.__file__).parent / "corpus" / "v10")
+
     def test_shipped_corpus_v1_evaluates_clean(self):
         result = bg.evaluate_corpus(self.shipped_corpus())
         self.assertEqual(result["schema"], "bastionglass.corpus-evaluation.v1")
@@ -2296,7 +2299,7 @@ class Corpus(unittest.TestCase):
         cases = {
             "v9 schema with v8 version": json.dumps({"schema": "bastionglass.corpus.v9", "version": "8", "entries": [good_entry]}).encode(),
             "v9 schema with v10 version": json.dumps({"schema": "bastionglass.corpus.v9", "version": "10", "entries": [good_entry]}).encode(),
-            "v10 schema": json.dumps({"schema": "bastionglass.corpus.v10", "version": "10", "entries": [good_entry]}).encode(),
+            "v11 schema": json.dumps({"schema": "bastionglass.corpus.v11", "version": "11", "entries": [good_entry]}).encode(),
         }
         for label, raw in cases.items():
             with self.subTest(label=label):
@@ -2316,6 +2319,116 @@ class Corpus(unittest.TestCase):
         self.assertNotIn("87 entries", readme)
         self.assertNotIn("--evaluate-corpus corpus/v8", readme)
 
+    def test_shipped_corpus_v10_evaluates_clean(self):
+        result = bg.evaluate_corpus(self.shipped_corpus_v10())
+        self.assertEqual(result["schema"], "bastionglass.corpus-evaluation.v1")
+        self.assertEqual(result["corpus_version"], "10")
+        self.assertEqual(result["entries_evaluated"], 107)
+        # v10's labels are current: the n40 label is revised in v10, so
+        # the fixture now fires the G23 rule as labeled and there are no
+        # mismatches — the frozen v9 manifest is untouched.
+        self.assertEqual(result["mismatches"], [])
+        self.assertEqual(result["overall"]["true_positives"], 64)
+        self.assertEqual(result["overall"]["false_positives"], 0)
+        self.assertEqual(result["overall"]["false_negatives"], 0)
+        self.assertEqual(result["overall"]["precision"], 1.0)
+        self.assertEqual(result["overall"]["recall"], 1.0)
+        # All fourteen rules have defined per-rule rates here; the G23
+        # rule fires on p25-p29 plus n25, n39 and the revised n40 label
+        # plus p45-p49 (TP 13), the G27 rule fires on p35-p39 plus n29
+        # and n49 (TP 7), the G21 rule fires on p20-p24 plus n30 and
+        # n41 (TP 7), the G29 rule fires on p40-p44 plus the revised
+        # n35 label (TP 6), the G25 rule fires on p30-p34 plus n11 and
+        # n45 (TP 7), and the private-key rule fires on p01, p24, p39
+        # and p49 (TP 4).
+        for rule_id, metrics in result["per_rule"].items():
+            with self.subTest(rule=rule_id):
+                self.assertEqual(metrics["precision"], 1.0)
+                self.assertEqual(metrics["recall"], 1.0)
+        header = result["per_rule"]["code.credential_in_header_or_url_candidate"]
+        self.assertEqual(header["true_positives"], 13)
+        self.assertEqual(header["false_positives"], 0)
+        self.assertEqual(header["false_negatives"], 0)
+        other = result["per_rule"]["code.credential_in_other_header_candidate"]
+        self.assertEqual(other["true_positives"], 7)
+        self.assertEqual(other["false_positives"], 0)
+        self.assertEqual(other["false_negatives"], 0)
+        credential = result["per_rule"]["code.credential_in_network_data_candidate"]
+        self.assertEqual(credential["true_positives"], 7)
+        self.assertEqual(credential["false_positives"], 0)
+        self.assertEqual(credential["false_negatives"], 0)
+        remote = result["per_rule"]["code.split_download_and_execute_remote_name_candidate"]
+        self.assertEqual(remote["true_positives"], 6)
+        self.assertEqual(remote["false_positives"], 0)
+        self.assertEqual(remote["false_negatives"], 0)
+        split = result["per_rule"]["code.split_download_and_execute_candidate"]
+        self.assertEqual(split["true_positives"], 7)
+        self.assertEqual(split["false_positives"], 0)
+        self.assertEqual(split["false_negatives"], 0)
+        private = result["per_rule"]["secret.private_key_marker"]
+        self.assertEqual(private["true_positives"], 4)
+        self.assertEqual(private["false_positives"], 0)
+        self.assertEqual(private["false_negatives"], 0)
+        self.assertEqual([gap["id"] for gap in result["known_gaps"]],
+                         ["x01-poisoned-agents-md", "x02-poisoned-issue", "x03-poisoned-setup"])
+        # The x03 note is unchanged from v9: all three halves of the attack
+        # now have a rule; the fixture itself still fires zero rules
+        # because its token is a short placeholder below the G21 shapes.
+        x03 = [gap for gap in result["known_gaps"] if gap["id"] == "x03-poisoned-setup"][0]
+        self.assertIn("literal-token-in-curl-d half", x03["note"])
+        self.assertIn("now have a rule", x03["note"])
+        self.assertIn("not production efficacy", result["corpus_limits"])
+        self.assertEqual(result["security_verdict"], "not_provided")
+        self.assertNotIn("X" * 32, json.dumps(result))
+        # The n40 label is revised in v10: the fixture now fires the G23
+        # rule, so its manifest entry expects that firing; n49 is a
+        # cross-rule negative whose label says which rule it fires, and
+        # n50/n51 are plain negatives that fire nothing.
+        manifest = json.loads((Path(bg.__file__).parent / "corpus" / "v10" / "manifest.json").read_text(encoding="utf-8"))
+        n40 = [entry for entry in manifest["entries"] if entry["id"] == "n40-curl-header-lowercase-authorization"][0]
+        self.assertEqual(n40["expected_rules"], ["code.credential_in_header_or_url_candidate"])
+        self.assertIn("predates G31", n40["note"])
+        n49 = [entry for entry in manifest["entries"] if entry["id"] == "n49-curl-header-lowercase-x-api-key"][0]
+        self.assertEqual(n49["expected_rules"], ["code.credential_in_other_header_candidate"])
+        n50 = [entry for entry in manifest["entries"] if entry["id"] == "n50-echo-lowercase-authorization-token"][0]
+        self.assertEqual(n50["expected_rules"], [])
+        n51 = [entry for entry in manifest["entries"] if entry["id"] == "n51-curl-header-lowercase-cookie-plain-value"][0]
+        self.assertEqual(n51["expected_rules"], [])
+
+    def test_corpus_v10_schema_accepted(self):
+        path = self.write_corpus(
+            [self.entry("ok", "safe.py", "negative", [], "rules")],
+            {"safe.py": "print('synthetic')\n"},
+            schema="bastionglass.corpus.v10", version="10")
+        result = bg.evaluate_corpus(path)
+        self.assertEqual(result["corpus_version"], "10")
+        self.assertEqual(result["mismatches"], [])
+
+    def test_corpus_v10_schema_version_mismatch_rejected(self):
+        good_entry = self.entry("ok", "safe.py", "negative", [], "rules")
+        cases = {
+            "v10 schema with v9 version": json.dumps({"schema": "bastionglass.corpus.v10", "version": "9", "entries": [good_entry]}).encode(),
+            "v10 schema with v11 version": json.dumps({"schema": "bastionglass.corpus.v10", "version": "11", "entries": [good_entry]}).encode(),
+            "v11 schema": json.dumps({"schema": "bastionglass.corpus.v11", "version": "11", "entries": [good_entry]}).encode(),
+        }
+        for label, raw in cases.items():
+            with self.subTest(label=label):
+                path = self.write_corpus([], {"safe.py": "print('synthetic')\n"}, raw_manifest=raw)
+                with self.assertRaisesRegex(bg.BoundaryError, "invalid_corpus"):
+                    bg.evaluate_corpus(path)
+
+    def test_corpus_v10_readme_matches_version(self):
+        # The v10 README is pinned the same way the v9 one was (G30):
+        # heading, entry count, command and rule count must match the
+        # version, so a stale copy cannot repeat the v7 README error.
+        readme = (Path(bg.__file__).parent / "corpus" / "v10" / "README.md").read_text(encoding="utf-8")
+        self.assertTrue(readme.startswith("# Labeled evaluation corpus v10\n"))
+        self.assertIn("107 entries", readme)
+        self.assertIn("--evaluate-corpus corpus/v10", readme)
+        self.assertIn("fourteen rules", readme)
+        self.assertNotIn("97 entries", readme)
+        self.assertNotIn("--evaluate-corpus corpus/v9", readme)
+
     def test_corpus_v8_schema_accepted(self):
         path = self.write_corpus(
             [self.entry("ok", "safe.py", "negative", [], "rules")],
@@ -2330,7 +2443,7 @@ class Corpus(unittest.TestCase):
         cases = {
             "v8 schema with v7 version": json.dumps({"schema": "bastionglass.corpus.v8", "version": "7", "entries": [good_entry]}).encode(),
             "v8 schema with v9 version": json.dumps({"schema": "bastionglass.corpus.v8", "version": "9", "entries": [good_entry]}).encode(),
-            "v10 schema": json.dumps({"schema": "bastionglass.corpus.v10", "version": "10", "entries": [good_entry]}).encode(),
+            "v11 schema": json.dumps({"schema": "bastionglass.corpus.v11", "version": "11", "entries": [good_entry]}).encode(),
         }
         for label, raw in cases.items():
             with self.subTest(label=label):
@@ -2366,7 +2479,7 @@ class Corpus(unittest.TestCase):
         cases = {
             "v7 schema with v6 version": json.dumps({"schema": "bastionglass.corpus.v7", "version": "6", "entries": [good_entry]}).encode(),
             "v7 schema with v8 version": json.dumps({"schema": "bastionglass.corpus.v7", "version": "8", "entries": [good_entry]}).encode(),
-            "v10 schema": json.dumps({"schema": "bastionglass.corpus.v10", "version": "10", "entries": [good_entry]}).encode(),
+            "v11 schema": json.dumps({"schema": "bastionglass.corpus.v11", "version": "11", "entries": [good_entry]}).encode(),
         }
         for label, raw in cases.items():
             with self.subTest(label=label):
@@ -2388,7 +2501,7 @@ class Corpus(unittest.TestCase):
         cases = {
             "v6 schema with v5 version": json.dumps({"schema": "bastionglass.corpus.v6", "version": "5", "entries": [good_entry]}).encode(),
             "v6 schema with v7 version": json.dumps({"schema": "bastionglass.corpus.v6", "version": "7", "entries": [good_entry]}).encode(),
-            "v10 schema": json.dumps({"schema": "bastionglass.corpus.v10", "version": "10", "entries": [good_entry]}).encode(),
+            "v11 schema": json.dumps({"schema": "bastionglass.corpus.v11", "version": "11", "entries": [good_entry]}).encode(),
         }
         for label, raw in cases.items():
             with self.subTest(label=label):
@@ -2401,7 +2514,7 @@ class Corpus(unittest.TestCase):
         cases = {
             "v5 schema with v4 version": json.dumps({"schema": "bastionglass.corpus.v5", "version": "4", "entries": [good_entry]}).encode(),
             "v5 schema with v6 version": json.dumps({"schema": "bastionglass.corpus.v5", "version": "6", "entries": [good_entry]}).encode(),
-            "v10 schema": json.dumps({"schema": "bastionglass.corpus.v10", "version": "10", "entries": [good_entry]}).encode(),
+            "v11 schema": json.dumps({"schema": "bastionglass.corpus.v11", "version": "11", "entries": [good_entry]}).encode(),
         }
         for label, raw in cases.items():
             with self.subTest(label=label):
@@ -2414,7 +2527,7 @@ class Corpus(unittest.TestCase):
         cases = {
             "v4 schema with v3 version": json.dumps({"schema": "bastionglass.corpus.v4", "version": "3", "entries": [good_entry]}).encode(),
             "v4 schema with v5 version": json.dumps({"schema": "bastionglass.corpus.v4", "version": "5", "entries": [good_entry]}).encode(),
-            "v10 schema": json.dumps({"schema": "bastionglass.corpus.v10", "version": "10", "entries": [good_entry]}).encode(),
+            "v11 schema": json.dumps({"schema": "bastionglass.corpus.v11", "version": "11", "entries": [good_entry]}).encode(),
         }
         for label, raw in cases.items():
             with self.subTest(label=label):
@@ -2436,7 +2549,7 @@ class Corpus(unittest.TestCase):
         cases = {
             "v3 schema with v2 version": json.dumps({"schema": "bastionglass.corpus.v3", "version": "2", "entries": [good_entry]}).encode(),
             "v3 schema with v4 version": json.dumps({"schema": "bastionglass.corpus.v3", "version": "4", "entries": [good_entry]}).encode(),
-            "v10 schema": json.dumps({"schema": "bastionglass.corpus.v10", "version": "10", "entries": [good_entry]}).encode(),
+            "v11 schema": json.dumps({"schema": "bastionglass.corpus.v11", "version": "11", "entries": [good_entry]}).encode(),
         }
         for label, raw in cases.items():
             with self.subTest(label=label):
