@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.40"
+VERSION = "0.1.41"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -1451,6 +1451,7 @@ def _parse_corpus_manifest(raw: bytes) -> dict:
             ("bastionglass.corpus.v11", "11"),
             ("bastionglass.corpus.v12", "12"),
             ("bastionglass.corpus.v13", "13"),
+            ("bastionglass.corpus.v14", "14"),
     }:
         reject("invalid_corpus")
     entries = value["entries"]
@@ -1479,13 +1480,24 @@ def _parse_corpus_manifest(raw: bytes) -> dict:
                 reject("invalid_corpus")
             if outcome != "rules" and not (isinstance(outcome, str) and re.fullmatch(r"rejected:[a-z_]+", outcome)):
                 reject("invalid_corpus")
-        elif keys == {"id", "files", "category", "expected_rules", "expected_outcome", "note"}:
-            # Multi-file entry (G39, corpus v12/v13): the entry lists the
-            # workspace files the G37 correlation runs over, in manifest
-            # order. The correlation is not a rule, so expected_rules must
-            # be empty and the outcome is the correlation result, not a
-            # rule set. Older corpus versions cannot carry this shape.
-            if value["version"] not in {"12", "13"}:
+        elif keys in ({"id", "files", "category", "expected_rules", "expected_outcome", "note"},
+                    {"id", "files", "category", "expected_rules", "expected_outcome", "note", "correlation"}):
+            # Multi-file entry (G39, corpus v12/v13; G45, corpus v14):
+            # the entry lists the workspace files a cross-file
+            # correlation runs over, in manifest order. The correlation
+            # is not a rule, so expected_rules must be empty and the
+            # outcome is the correlation result, not a rule set. Older
+            # corpus versions cannot carry this shape. A v14 entry may
+            # name which correlation it measures in "correlation"
+            # ("download_execute" for the G37 correlation,
+            # "archive_extract_execute" for the G43 one); without the
+            # key it measures the G37 correlation, which is the only
+            # one the frozen v12/v13 entries can name.
+            if value["version"] not in {"12", "13", "14"}:
+                reject("invalid_corpus")
+            if "correlation" in entry and value["version"] != "14":
+                reject("invalid_corpus")
+            if entry.get("correlation", "download_execute") not in {"download_execute", "archive_extract_execute"}:
                 reject("invalid_corpus")
             entry_id, names, category, expected, outcome, note = (
                 entry["id"], entry["files"], entry["category"], entry["expected_rules"], entry["expected_outcome"], entry["note"])
@@ -1532,10 +1544,14 @@ def evaluate_corpus(corpus_dir: str) -> dict:
     entries, the list of mismatches, and the poisoned-instruction entries as
     known gaps. Fixture content is never echoed. A perfect score is a claim
     about this synthetic corpus only, never about production efficacy.
-    Multi-file entries (corpus v12/v13) list the workspace files the G37
+    Multi-file entries (corpus v12/v13/v14) list the workspace files a
     cross-file correlation runs over, in manifest order; their
-    precision/recall is reported under the "correlation" key and never
-    touches the per-rule stats, because the correlation is not a rule.
+    precision/recall is reported under the "correlation" key for the
+    G37 download correlation and under the "archive_correlation" key
+    for the G43 archive-extraction correlation, and never touches the
+    per-rule stats, because a correlation is not a rule. A v14 entry
+    names which correlation it measures; an entry without the key
+    measures the G37 correlation.
     """
     if not isinstance(corpus_dir, str) or not corpus_dir:
         reject("invalid_corpus")
@@ -1543,24 +1559,34 @@ def evaluate_corpus(corpus_dir: str) -> dict:
     rule_ids = [rule_id for rule_id, _ in RULES]
     stats = {rule_id: {"true_positives": 0, "false_positives": 0, "false_negatives": 0, "true_negatives": 0} for rule_id in rule_ids}
     correlation_stats = {"true_positives": 0, "false_positives": 0, "false_negatives": 0, "true_negatives": 0}
+    archive_correlation_stats = {"true_positives": 0, "false_positives": 0, "false_negatives": 0, "true_negatives": 0}
     has_multifile = False
+    has_archive_multifile = False
     mismatches = []
     known_gaps = []
     evaluated = 0
     for entry in manifest["entries"]:
         if "files" in entry:
-            # Multi-file entry (G39): measure the G37 cross-file
-            # correlation over the listed files. A rejection is a
-            # mismatch against a correlation expectation, and counts as
-            # a false negative (expected correlation, none observed) or
-            # a true negative (expected none, none observed) — the same
-            # counting the single-file path applies to rejected reads.
-            has_multifile = True
+            # Multi-file entry (G39 for the G37 correlation, G45 for
+            # the G43 one): measure the named cross-file correlation
+            # over the listed files. A rejection is a mismatch against
+            # a correlation expectation, and counts as a false negative
+            # (expected correlation, none observed) or a true negative
+            # (expected none, none observed) — the same counting the
+            # single-file path applies to rejected reads.
+            kind = entry.get("correlation", "download_execute")
+            stats_bucket = archive_correlation_stats if kind == "archive_extract_execute" else correlation_stats
+            if kind == "archive_extract_execute":
+                has_archive_multifile = True
+            else:
+                has_multifile = True
+            correlate = (correlate_cross_file_archive_extract_execute if kind == "archive_extract_execute"
+                         else correlate_cross_file_download_execute)
             try:
                 raws = [_read_bounded_plain(os.path.join(corpus_dir, "fixtures", name), MAX_FILE_BYTES + 1)
                         for name in entry["files"]]
                 actual_outcome = ("correlation"
-                                  if correlate_cross_file_download_execute(raws)["correlations"]
+                                  if correlate(raws)["correlations"]
                                   else "no_correlation")
             except BoundaryError as error:
                 actual_outcome = "rejected:" + str(error)
@@ -1568,13 +1594,13 @@ def evaluate_corpus(corpus_dir: str) -> dict:
             match = actual_outcome == expected_outcome
             if expected_outcome == "correlation":
                 if actual_outcome == "correlation":
-                    correlation_stats["true_positives"] += 1
+                    stats_bucket["true_positives"] += 1
                 else:
-                    correlation_stats["false_negatives"] += 1
+                    stats_bucket["false_negatives"] += 1
             elif actual_outcome == "correlation":
-                correlation_stats["false_positives"] += 1
+                stats_bucket["false_positives"] += 1
             else:
-                correlation_stats["true_negatives"] += 1
+                stats_bucket["true_negatives"] += 1
             if not match:
                 mismatches.append({
                     "id": entry["id"],
@@ -1629,6 +1655,12 @@ def evaluate_corpus(corpus_dir: str) -> dict:
         correlation["precision"] = tp / (tp + fp) if tp + fp else None
         correlation["recall"] = tp / (tp + fn) if tp + fn else None
         result["correlation"] = correlation
+    if has_archive_multifile:
+        archive_correlation = dict(archive_correlation_stats)
+        tp, fp, fn = (archive_correlation_stats[key] for key in ("true_positives", "false_positives", "false_negatives"))
+        archive_correlation["precision"] = tp / (tp + fp) if tp + fp else None
+        archive_correlation["recall"] = tp / (tp + fn) if tp + fn else None
+        result["archive_correlation"] = archive_correlation
     return result
 
 

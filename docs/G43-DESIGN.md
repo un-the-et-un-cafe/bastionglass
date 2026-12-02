@@ -154,13 +154,14 @@ questions the G40 review decided for the G37 correlation:
    for the duration of the run only, passes them to the correlation
    function, and discards them after the report is built. No new reads,
    no files written, no retention beyond the run.
-3. False-positive measurement: the measurement leg is partly complete
+3. False-positive measurement: the measurement leg is complete
    on labeled data — the G44 benign multi-file fixtures (archive
    extractions followed by inspection only, in another file) pass since
    2 Dec 2026 (v0.1.40): three pairs, zero correlations in either
-   manifest order, each with a sensitivity control — and G45 corpus v14
-   measures the shape — and on a real workspace: the repo's own 33-file
-   benign set correlates clean (b03 extracts `tool-1.2.3.tar.gz` but
+   manifest order, each with a sensitivity control — and corpus v14
+   (G45) measures the shape since 2 Dec 2026 (v0.1.41): fifteen labeled
+   multi-file entries, TP 7/TN 8, precision/recall 1.0 — and on a real
+   workspace: the repo's own 33-file benign set correlates clean (b03 extracts `tool-1.2.3.tar.gz` but
    executes nothing; b22/b23 are download/list only; the three G44
    pairs extract in one file and inspect only in another), pinned by a
    test in this run. The wiring review additionally measures the
@@ -196,7 +197,8 @@ through `xargs`/`time` or inside a quoted subshell is not seen (no
 command-position prefix); execution through `sh -c`, `source` / `.`
 is not covered. New: the correlation is not wired into `scan()` — real
 scans report nothing new until the §5 review passes — and the
-correlation's precision/recall is unmeasured until corpus v14 (G45).
+correlation's precision/recall is measured since corpus v14 (G45):
+TP 7, TN 8, precision/recall 1.0 on the labeled multi-file entries.
 The G37 correlation covers the download half only; this correlation
 covers the archive half only; a chain that splits download, extraction
 and execution across three files is covered by the two correlations
@@ -240,7 +242,7 @@ and multi-source case),
 
 Before wiring into `scan()`: a reviewer confirms the §5 decisions,
 the G44 benign multi-file fixtures pass (done 2 Dec 2026, v0.1.40),
-corpus v14 (G45) measures the shape, and the threat-model "Source →
+corpus v14 (G45) measures the shape (done 2 Dec 2026, v0.1.41), and the threat-model "Source →
 findings" row is updated from "correlated by a function not yet wired
 into scan reports" to the wired behaviour. A failed gate blocks the
 wiring, not honest reporting of the limitation.
