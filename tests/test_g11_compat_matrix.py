@@ -207,6 +207,18 @@ class G11CompatMatrixTests(unittest.TestCase):
             self.assertEqual(result["overall"]["false_positives"], 0)
             self.assertEqual(result["overall"]["precision"], 1.0)
             self.assertEqual(result["overall"]["recall"], 1.0)
+        # Corpus v11 (G36) adds ten fixtures for the G35 non-http(s) URL
+        # rule; it evaluates clean against the current rule set, and the
+        # G23 rule's per-rule precision stays 1.0, now on TP 18.
+        with self.subTest(corpus="v11"):
+            result = bg.evaluate_corpus(str(REPO / "corpus" / "v11"))
+            self.assertEqual(result["corpus_version"], "11")
+            self.assertEqual(result["entries_evaluated"], 117)
+            self.assertEqual(result["mismatches"], [])
+            self.assertEqual(result["overall"]["true_positives"], 69)
+            self.assertEqual(result["overall"]["false_positives"], 0)
+            self.assertEqual(result["overall"]["precision"], 1.0)
+            self.assertEqual(result["overall"]["recall"], 1.0)
 
     def test_runtime_observation_consistent_with_live_runtime(self):
         runtime = bg.runtime_observation()
@@ -250,8 +262,8 @@ class G11CompatMatrixTests(unittest.TestCase):
 
     def test_version_matches_milestone_tag(self):
         # Jakob's standing tag rule: the in-code VERSION follows the tag.
-        self.assertEqual(bg.VERSION, "0.1.31")
-        self.assertIn("v0.1.31", ROADMAP.read_text(encoding="utf-8"))
+        self.assertEqual(bg.VERSION, "0.1.32")
+        self.assertIn("v0.1.32", ROADMAP.read_text(encoding="utf-8"))
         self.assertIn("v0.1.19", CHANGELOG.read_text(encoding="utf-8"))
         tracker = MILESTONES.read_text(encoding="utf-8")
         g11 = [line for line in tracker.splitlines() if "G11 —" in line]
