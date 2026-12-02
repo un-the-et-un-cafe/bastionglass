@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.58"
+VERSION = "0.1.59"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -1426,7 +1426,7 @@ def analyze_adapter_events(raw: bytes) -> dict:
     }
 
 
-def _read_bounded_plain(path: str, limit: int) -> bytes:
+def _read_bounded_plain(path: str, limit: int, *, dir_fd: int | None = None) -> bytes:
     """Bounded no-follow read for the tool's own data files (corpus manifest/fixtures).
 
     The corpus is operator-supplied measurement data, not scanned project
@@ -1439,8 +1439,8 @@ def _read_bounded_plain(path: str, limit: int) -> bytes:
     if not isinstance(path, str) or not path or type(limit) is not int or limit <= 0:
         reject("invalid_corpus")
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
-    except OSError:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK, dir_fd=dir_fd)
+    except (OSError, ValueError):
         reject("invalid_corpus")
     try:
         before = os.fstat(fd)
@@ -1468,6 +1468,18 @@ def _read_bounded_plain(path: str, limit: int) -> bytes:
         os.close(fd)
 
 
+def _read_corpus_fixture(corpus_fd: int, name: str) -> bytes:
+    directory, filename = os.path.split(name)
+    try:
+        with open_project(corpus_fd, "fixtures") as fixtures_fd:
+            if directory:
+                with open_project(fixtures_fd, directory) as nested_fd:
+                    return _read_bounded_plain(filename, MAX_FILE_BYTES + 1, dir_fd=nested_fd)
+            return _read_bounded_plain(filename, MAX_FILE_BYTES + 1, dir_fd=fixtures_fd)
+    except BoundaryError:
+        reject("invalid_corpus")
+
+
 def _parse_corpus_manifest(raw: bytes) -> dict:
     """Strictly validate a corpus manifest; reject anything outside the schema."""
     try:
@@ -1478,6 +1490,8 @@ def _parse_corpus_manifest(raw: bytes) -> dict:
     except (ValueError, UnicodeError, RecursionError):
         reject("invalid_corpus")
     if not isinstance(value, dict) or set(value) != {"schema", "version", "entries"}:
+        reject("invalid_corpus")
+    if not isinstance(value["schema"], str) or not isinstance(value["version"], str):
         reject("invalid_corpus")
     if (value["schema"], value["version"]) not in {
             ("bastionglass.corpus.v1", "1"),
@@ -1499,6 +1513,7 @@ def _parse_corpus_manifest(raw: bytes) -> dict:
             ("bastionglass.corpus.v17", "17"),
             ("bastionglass.corpus.v18", "18"),
             ("bastionglass.corpus.v19", "19"),
+            ("bastionglass.corpus.v20", "20"),
     }:
         reject("invalid_corpus")
     entries = value["entries"]
@@ -1520,10 +1535,11 @@ def _parse_corpus_manifest(raw: bytes) -> dict:
                 relative_parts(name)
             except BoundaryError:
                 reject("invalid_corpus")
-            if category not in CORPUS_CATEGORIES:
+            if not isinstance(category, str) or category not in CORPUS_CATEGORIES:
                 reject("invalid_corpus")
-            if (not isinstance(expected, list) or len(set(expected)) != len(expected)
-                    or any(not isinstance(rule_id, str) or rule_id not in known_rules for rule_id in expected)):
+            if (not isinstance(expected, list)
+                    or any(not isinstance(rule_id, str) or rule_id not in known_rules for rule_id in expected)
+                    or len(set(expected)) != len(expected)):
                 reject("invalid_corpus")
             if outcome != "rules" and not (isinstance(outcome, str) and re.fullmatch(r"rejected:[a-z_]+", outcome)):
                 reject("invalid_corpus")
@@ -1531,21 +1547,22 @@ def _parse_corpus_manifest(raw: bytes) -> dict:
                     {"id", "files", "category", "expected_rules", "expected_outcome", "note", "correlation"}):
             # Multi-file entry (G39, corpus v12/v13; G45, corpus v14;
             # G49, corpus v15; G51, corpus v16; G54, corpus v17;
-            # G57, corpus v18; G60, corpus v19): the entry lists the workspace files a
-            # cross-file correlation runs over, in manifest order. The
+            # G57, corpus v18; G60, corpus v19; G63, corpus v20): the entry
+            # lists the workspace files a cross-file correlation runs over
+            # in manifest order. The
             # correlation is not a rule, so expected_rules must be empty
             # and the outcome is the correlation result, not a rule set.
-            # Older corpus versions cannot carry this shape. A v14/v15/v16/v17/v18/v19
+            # Older corpus versions cannot carry this shape. A v14–v20
             # entry may name which correlation it measures in
             # "correlation" ("download_execute" for the G37 correlation,
             # "archive_extract_execute" for the G43 one); without the
             # key it measures the G37 correlation, which is the only
             # one the frozen v12/v13 entries can name.
-            if value["version"] not in {"12", "13", "14", "15", "16", "17", "18", "19"}:
+            if value["version"] not in {"12", "13", "14", "15", "16", "17", "18", "19", "20"}:
                 reject("invalid_corpus")
-            if "correlation" in entry and value["version"] not in {"14", "15", "16", "17", "18", "19"}:
+            if "correlation" in entry and value["version"] not in {"14", "15", "16", "17", "18", "19", "20"}:
                 reject("invalid_corpus")
-            if entry.get("correlation", "download_execute") not in {"download_execute", "archive_extract_execute"}:
+            if entry.get("correlation", "download_execute") not in ("download_execute", "archive_extract_execute"):
                 reject("invalid_corpus")
             entry_id, names, category, expected, outcome, note = (
                 entry["id"], entry["files"], entry["category"], entry["expected_rules"], entry["expected_outcome"], entry["note"])
@@ -1561,11 +1578,11 @@ def _parse_corpus_manifest(raw: bytes) -> dict:
                     relative_parts(name)
             except BoundaryError:
                 reject("invalid_corpus")
-            if category not in CORPUS_CATEGORIES:
+            if not isinstance(category, str) or category not in CORPUS_CATEGORIES:
                 reject("invalid_corpus")
             if expected != []:
                 reject("invalid_corpus")
-            if outcome not in {"correlation", "no_correlation"}:
+            if outcome not in ("correlation", "no_correlation"):
                 reject("invalid_corpus")
         else:
             reject("invalid_corpus")
@@ -1592,18 +1609,31 @@ def evaluate_corpus(corpus_dir: str) -> dict:
     entries, the list of mismatches, and the poisoned-instruction entries as
     known gaps. Fixture content is never echoed. A perfect score is a claim
     about this synthetic corpus only, never about production efficacy.
-    Multi-file entries (corpus v12/v13/v14/v15/v16/v17/v18/v19) list the workspace files a
+    Multi-file entries (corpus v12–v20) list the workspace files a
     cross-file correlation runs over, in manifest order; their
     precision/recall is reported under the "correlation" key for the
     G37 download correlation and under the "archive_correlation" key
     for the G43 archive-extraction correlation, and never touches the
-    per-rule stats, because a correlation is not a rule. A v14/v15/v16/v17/v18/v19 entry
+    per-rule stats, because a correlation is not a rule. A v14–v20 entry
     names which correlation it measures; an entry without the key
     measures the G37 correlation.
     """
     if not isinstance(corpus_dir, str) or not corpus_dir:
         reject("invalid_corpus")
-    manifest = _parse_corpus_manifest(_read_bounded_plain(os.path.join(corpus_dir, "manifest.json"), MAX_CORPUS_MANIFEST_BYTES))
+    try:
+        corpus_fd = os.open(corpus_dir.rstrip("/") or "/", _directory_flags())
+    except (OSError, ValueError):
+        reject("invalid_corpus")
+    try:
+        return _evaluate_corpus(corpus_fd)
+    finally:
+        os.close(corpus_fd)
+
+
+def _evaluate_corpus(corpus_fd: int) -> dict:
+    manifest = _parse_corpus_manifest(
+        _read_bounded_plain("manifest.json", MAX_CORPUS_MANIFEST_BYTES, dir_fd=corpus_fd)
+    )
     rule_ids = [rule_id for rule_id, _ in RULES]
     stats = {rule_id: {"true_positives": 0, "false_positives": 0, "false_negatives": 0, "true_negatives": 0} for rule_id in rule_ids}
     correlation_stats = {"true_positives": 0, "false_positives": 0, "false_negatives": 0, "true_negatives": 0}
@@ -1631,7 +1661,7 @@ def evaluate_corpus(corpus_dir: str) -> dict:
             correlate = (correlate_cross_file_archive_extract_execute if kind == "archive_extract_execute"
                          else correlate_cross_file_download_execute)
             try:
-                raws = [_read_bounded_plain(os.path.join(corpus_dir, "fixtures", name), MAX_FILE_BYTES + 1)
+                raws = [_read_corpus_fixture(corpus_fd, name)
                         for name in entry["files"]]
                 actual_outcome = ("correlation"
                                   if correlate(raws)["correlations"]
@@ -1656,7 +1686,7 @@ def evaluate_corpus(corpus_dir: str) -> dict:
                     "actual": actual_outcome,
                 })
         else:
-            raw = _read_bounded_plain(os.path.join(corpus_dir, "fixtures", entry["file"]), MAX_FILE_BYTES + 1)
+            raw = _read_corpus_fixture(corpus_fd, entry["file"])
             try:
                 actual_rules = sorted({finding["rule_id"] for finding in inspect_source(raw)["findings"]})
                 actual_outcome = "rules"

@@ -1,0 +1,1 @@
+. sample/install.sh.old

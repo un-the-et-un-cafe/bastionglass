@@ -1,10 +1,10 @@
 # Capability roadmap and evidence gates
 
-Status: proposed development direction, 2026-10-30. This document changes no runtime permissions or behavior. The current executable is v0.1.58 (G62 source/dot-execution adoption, 2 Dec 2026). There is no promised delivery date, funded deployment, certification or guaranteed detection rate.
+Status: proposed development direction, 2026-10-30. This document changes no runtime permissions or behavior. The current executable is v0.1.59 (G63 labeled evaluation corpus v20, 2 Dec 2026). There is no promised delivery date, funded deployment, certification or guaranteed detection rate.
 
 ## Implemented versus intended
 
-| Capability | Implemented in v0.1.58 | Intended development |
+| Capability | Implemented in v0.1.59 | Intended development |
 |---|---|---|
 | Malware and vulnerability detection | Fifteen source heuristics and four curated runtime patch-review rules | Broader evidence-backed detection, advisory coverage and safe integration with maintained scanners |
 | Endpoint detection and response (EDR) | No event collector or response engine | Supported, scoped endpoint telemetry, correlated findings and reversible response |

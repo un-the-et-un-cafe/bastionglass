@@ -2,6 +2,14 @@
 
 Candidate date: 2026-10-30. This file records reproducible local checks, not certification.
 
+## Labeled evaluation corpus v20 (G63) — 2026-12-02
+
+- v20 preserves the 222 v19 entries in order and all 261 fixture files byte for byte. It adds 27 labels in 36 files under the existing size limits. All 20 G62 boundary labels match. v19 reproduces 212/222 and v20 matches 234/249, both with CLI exit 1. The [v20 record](../corpus/v20/README.md) includes the per-rule and correlation counts and all 15 mismatch IDs.
+- Overall single-file precision is 106/119 and recall is 106/107. The header-or-URL classifier flags 12 resource-ID negatives, the explicit-output rule flags sourcing text inside a comment, and the archive rule and correlation each miss a sourced path whose child name contains a plus. The same-byte credential/resource-ID pairs reproduce the G52 distinction. The rules remain candidate observations.
+- Audit of the evaluator and five G62 sites found a fixture read-boundary vulnerability and a malformed-manifest error-path bug. G63 anchors reads to an open corpus directory, rejects symlinks at the fixture directory and nested fixture components, and returns the fixed `invalid_corpus` error for malformed types. Existing file and entry caps and both correlation reporting paths are retained. Four new tests bring the full suite to 349.
+- Research grounding covers G59's paired cases, Cisco's measured 7.7% recall and 4.0% false-positive rate at rules-only HIGH, AIR's 26 Nov TrojanPony disclosure on malicious copies of coding-agent skills, and the 23 Nov multi-detector study that reported misses and false positives across public skill datasets. [Cisco Skill Scanner](https://github.com/cisco-ai-defense/skill-scanner#measured-results) · [AIR disclosure](https://www.air.security/blog-posts/trojanpony) · [Demystifying Detectors Guarding Agent Skill Hubs](https://arxiv.org/abs/2611.30913)
+- Upstream release checks support Python 3.12.16, SQLite 3.54.1, OpenSSL 3.5.10 and Expat 2.11.0. Snapshot evidence remains current until 11, 12, 15 and 16 Jan 2027, respectively. G33 did not trigger. Keep Expat CVE-2026-137992 in the next G33 evaluation. Upstream lists 2.11.0 as latest and Debian still lists the 2.11.0 package as vulnerable. [Python source releases](https://www.python.org/downloads/source/) · [SQLite release history](https://www.sqlite.org/changes.html) · [OpenSSL downloads](https://openssl-library.org/source/) · [Expat releases](https://github.com/libexpat/libexpat/releases) · [Debian tracker](https://security-tracker.debian.org/tracker/CVE-2026-137992)
+
 ## Source/dot-execution adoption (G62) — 2026-12-02
 
 - Full discovery passed **345 tests** on Python 3.12.3. Four new tests cover single-file target boundaries, same-file suppression, malformed input and the size cap. The six G59 study tests were revisited, including a many-lines test of the execution pass with a fixed name set and 2,000 and 8,000 near matches.
