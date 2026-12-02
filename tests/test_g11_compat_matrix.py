@@ -63,7 +63,8 @@ class G11CompatMatrixTests(unittest.TestCase):
 
     def test_shipped_corpora_evaluate_clean_on_this_runtime(self):
         for corpus, version, entries in (("v1", "1", 20), ("v2", "2", 27),
-                                         ("v3", "3", 37), ("v4", "4", 47)):
+                                         ("v3", "3", 37), ("v4", "4", 47),
+                                         ("v6", "6", 67)):
             with self.subTest(corpus=corpus):
                 result = bg.evaluate_corpus(str(REPO / "corpus" / corpus))
                 self.assertEqual(result["corpus_version"], version)
@@ -75,7 +76,8 @@ class G11CompatMatrixTests(unittest.TestCase):
         # limit (a literal token in an Authorization header) that G23 now
         # closes, so v5 carries exactly that one expected mismatch against
         # the current rule set; the frozen manifest is untouched and
-        # corpus v6 (G24) re-measures with revised fixtures.
+        # corpus v6 (G24) re-measures with revised fixtures and evaluates
+        # clean (see the v6 case above).
         with self.subTest(corpus="v5"):
             result = bg.evaluate_corpus(str(REPO / "corpus" / "v5"))
             self.assertEqual(result["corpus_version"], "5")
@@ -127,8 +129,8 @@ class G11CompatMatrixTests(unittest.TestCase):
 
     def test_version_matches_milestone_tag(self):
         # Jakob's standing tag rule: the in-code VERSION follows the tag.
-        self.assertEqual(bg.VERSION, "0.1.20")
-        self.assertIn("v0.1.20", ROADMAP.read_text(encoding="utf-8"))
+        self.assertEqual(bg.VERSION, "0.1.21")
+        self.assertIn("v0.1.21", ROADMAP.read_text(encoding="utf-8"))
         self.assertIn("v0.1.19", CHANGELOG.read_text(encoding="utf-8"))
         tracker = MILESTONES.read_text(encoding="utf-8")
         g11 = [line for line in tracker.splitlines() if "G11 —" in line]

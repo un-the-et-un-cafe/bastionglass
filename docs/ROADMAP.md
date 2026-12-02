@@ -1,6 +1,6 @@
 # Capability roadmap and evidence gates
 
-Status: proposed development direction, 2026-10-30. This document changes no runtime permissions or behavior. The current executable is v0.1.20 (G23 Eleventh heuristic rule: literal credential/token in header or URL, 2 Dec 2026). There is no promised delivery date, funded deployment, certification or guaranteed detection rate.
+Status: proposed development direction, 2026-10-30. This document changes no runtime permissions or behavior. The current executable is v0.1.21 (G24 Labeled evaluation corpus v6, 2 Dec 2026). There is no promised delivery date, funded deployment, certification or guaranteed detection rate.
 
 ## Implemented versus intended
 

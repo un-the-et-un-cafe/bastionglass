@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.20"
+VERSION = "0.1.21"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -725,6 +725,7 @@ def _parse_corpus_manifest(raw: bytes) -> dict:
             ("bastionglass.corpus.v3", "3"),
             ("bastionglass.corpus.v4", "4"),
             ("bastionglass.corpus.v5", "5"),
+            ("bastionglass.corpus.v6", "6"),
     }:
         reject("invalid_corpus")
     entries = value["entries"]
