@@ -3133,7 +3133,7 @@ class Corpus(unittest.TestCase):
 
 
 class BenignRegression(unittest.TestCase):
-    """Benign regression fixtures (G18; Phase 2 G34).
+    """Benign regression fixtures (G18; Phase 2 G34; Phase 3 G38).
 
     Realistic scripts that must scan clean — a false-positive guard for the
     growing rule set. The set is scanned through the real scan() path, so a
@@ -3158,10 +3158,11 @@ class BenignRegression(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_shipped_benign_fixtures_scan_clean(self):
-        self.assertEqual(len(self.names), 18)
+        self.assertEqual(len(self.names), 27)
         report = bg.scan(str(self.workspace), "project", self.names)
         self.assertTrue(report["complete"])
-        # Seventeen of the eighteen fixtures scan clean. The eighteenth, b04, is the
+        # Twenty-six of the twenty-seven fixtures scan clean. The
+        # twenty-seventh, b04, is the
         # documented G9 scope limit the G25 rule closes: downloading an
         # installer to a file and then running that same file is now a
         # split-download-and-execute candidate by design, so b04 fires
@@ -3184,7 +3185,7 @@ class BenignRegression(unittest.TestCase):
         # Guards against a vacuous pass if the set is ever emptied, and
         # against a fixture that the scan would reject instead of observe.
         self.assertTrue(self.benign_dir.is_dir())
-        self.assertEqual(len(self.names), 18)
+        self.assertEqual(len(self.names), 27)
         for name in self.names:
             raw = (self.benign_dir / name).read_bytes()
             self.assertLessEqual(len(raw), bg.MAX_FILE_BYTES)
@@ -3211,6 +3212,8 @@ class BenignRegression(unittest.TestCase):
         self.assertNotIn("release.tar.gz", data)
         self.assertNotIn("report.csv", data)
         self.assertNotIn("cert-bundle.pem", data)
+        self.assertNotIn("release-2.1.tar.gz", data)
+        self.assertNotIn("tool-2.0.tar.gz", data)
         self.assertNotIn(str(self.workspace), data)
 
     def test_benign_set_covers_each_named_shape(self):
@@ -3242,6 +3245,16 @@ class BenignRegression(unittest.TestCase):
             any("tar -tzf" in text or "sha256sum" in text
                 for text in texts.values()),
             "no fixture inspects a remote-name download without executing it")
+        # Phase 3 (G38) shapes: non-http(s) URL fetches that carry no
+        # token, and multi-file download/inspect pairs.
+        self.assertIn("ftp://", joined)
+        self.assertIn("dict://", joined)
+        self.assertIn("s3://", joined)
+        self.assertIn("FTP://", joined)
+        self.assertIn("?token=$TOKEN", joined)
+        self.assertIn("tar -tzf release-2.1.tar.gz", joined)
+        self.assertIn("python3 analyze.py report.csv", joined)
+        self.assertIn("head -n 20 installer.sh", joined)
 
     def test_benign_remote_name_downloads_scan_clean(self):
         # Phase 2 (G34): remote-name downloads that are only inspected
@@ -3290,6 +3303,66 @@ class BenignRegression(unittest.TestCase):
         self.assertTrue(report["complete"])
         self.assertEqual(report["candidate_findings"], 0)
         self.assertEqual(report["files"][0]["findings"], [])
+
+    def test_benign_nonhttp_fetches_scan_clean(self):
+        # Phase 3 (G38): non-http(s) URL fetches that carry no literal
+        # token — plain paths, variable references, an uppercase scheme —
+        # must not fire the credential-in-header-or-URL rule (G23/G35),
+        # which requires a literal token shape in the URL.
+        names = ["b19-fetch-nonhttp-plain.sh",
+                 "b20-fetch-nonhttp-variable.sh",
+                 "b21-fetch-nonhttp-uppercase.sh"]
+        report = bg.scan(str(self.workspace), "project", names)
+        self.assertTrue(report["complete"])
+        self.assertEqual(report["candidate_findings"], 0)
+        for item in report["files"]:
+            self.assertEqual(item["findings"], [])
+
+    def _pair_does_not_correlate(self, first, second, executed_name):
+        # Helper for the Phase 3 (G38) multi-file pairs: the two files
+        # must not correlate in either manifest order (the correlation
+        # has no ordering across files), and the correlation path must
+        # stay sensitive — executing the downloaded name in the second
+        # file DOES correlate.
+        first_bytes = (self.benign_dir / first).read_bytes()
+        second_bytes = (self.benign_dir / second).read_bytes()
+        for order in ([first_bytes, second_bytes],
+                      [second_bytes, first_bytes]):
+            result = bg.correlate_cross_file_download_execute(order)
+            self.assertEqual(result["schema"],
+                             "bastionglass.cross-file-correlation.v1")
+            self.assertEqual(result["correlations"], [])
+            self.assertFalse(result["correlations_capped"])
+        control = bg.correlate_cross_file_download_execute(
+            [first_bytes, ("sh " + executed_name + "\n").encode("utf-8")])
+        self.assertEqual(len(control["correlations"]), 1)
+        self.assertEqual(control["correlations"][0]["pairs"], 1)
+        self.assertEqual(control["correlations"][0]["classification"],
+                         "candidate_requires_review")
+
+    def test_benign_download_archive_inspect_pair_does_not_correlate(self):
+        # Phase 3 (G38): an archive downloaded in one file and only
+        # inspected (checksum, listing) in another must not fire the
+        # G37 cross-file correlation — inspection is not execution.
+        self._pair_does_not_correlate(
+            "b22-download-archive.sh", "b23-inspect-archive.sh",
+            "release-2.1.tar.gz")
+
+    def test_benign_download_data_run_local_tool_does_not_correlate(self):
+        # Phase 3 (G38): a data file downloaded in one file and a local
+        # tool run on it in another must not fire the G37 correlation —
+        # the executed file is the local tool, not the downloaded name.
+        self._pair_does_not_correlate(
+            "b24-download-data.sh", "b25-run-local-tool.sh",
+            "report.csv")
+
+    def test_benign_remote_name_download_inspect_pair_does_not_correlate(self):
+        # Phase 3 (G38): an installer downloaded under its remote name
+        # in one file and only read in another must not fire the G37
+        # correlation — reading is not execution.
+        self._pair_does_not_correlate(
+            "b26-download-installer.sh", "b27-inspect-installer.sh",
+            "installer.sh")
 
 
 if __name__ == "__main__":

@@ -31,17 +31,26 @@ in the same test proves the guard is sensitive: a known-bad one-liner
 | `b16-post-plain-json.sh` | Plain JSON `curl -d` payload with no credential value at all. |
 | `b17-wget-header-variable.sh` | `wget` fetch with an `Authorization` header from a variable, saved under the remote name and only inspected. |
 | `b18-fetch-with-header.py` | Library fetch (`urllib.request`) with a variable-derived `Authorization` header — the header rules match curl/wget invocations only. |
+| `b19-fetch-nonhttp-plain.sh` | Non-HTTP fetches (`ftp://`, `dict://`, `s3://`) carrying no token at all, so the G23/G35 URL rule must not fire. |
+| `b20-fetch-nonhttp-variable.sh` | Non-HTTP fetches with a token only as a variable reference (`?token=$TOKEN`, `file:///.../$FILE`), so the G23/G35 URL rule must not fire. |
+| `b21-fetch-nonhttp-uppercase.sh` | Uppercase-scheme fetch (`FTP://…`) with no token anywhere — schemes are case-insensitive per RFC 3986 — so the G23/G35 URL rule must not fire. |
+| `b22-download-archive.sh` | Archive downloaded with `curl -o` in one file; inspection happens in `b23`. No execution here, so the G25 rule must not fire. |
+| `b23-inspect-archive.sh` | Checksum + listing of the archive downloaded by `b22`; inspection only, never executed — the G37 cross-file correlation must not pair this file with `b22`. |
+| `b24-download-data.sh` | Plain `wget` remote-name download of a data file; analysis runs in `b25`. The data file itself is never executed, so the G29 rule must not fire. |
+| `b25-run-local-tool.sh` | Local tool run on the data downloaded by `b24`; the executed file is the local tool, not the downloaded name — the G37 correlation must not pair this file with `b24`. |
+| `b26-download-installer.sh` | Installer downloaded under its remote name (`curl -O`) in one file; inspection happens in `b27`. No execution here, so the G29 rule must not fire. |
+| `b27-inspect-installer.sh` | First lines + version string of the installer downloaded by `b26`; inspection only, never executed — the G37 correlation must not pair this file with `b26`. |
 
 ## What a clean scan here means — and does not mean
 
-Seventeen of the eighteen fixtures scan clean; `b04` fires exactly one rule by
+Twenty-six of the twenty-seven fixtures scan clean; `b04` fires exactly one rule by
 design (see the table above) — that is the documented new scope of the
 G25 rule, not a false positive. A scan of this set is a check that the
-fourteen shipped rules behave as labeled on these eighteen realistic scripts;
+fourteen shipped rules behave as labeled on these twenty-seven realistic scripts;
 it is not a safety claim about any of the shapes. In particular,
 `b01`/`b02`/`b09` decode material whose content the scanner
 never inspects. The set guards against false positives; the labeled
-evaluation corpora in `corpus/v1/`–`corpus/v10/` measure precision/recall.
+evaluation corpora in `corpus/v1/`–`corpus/v11/` measure precision/recall.
 
 ## Rules for changing the set
 
