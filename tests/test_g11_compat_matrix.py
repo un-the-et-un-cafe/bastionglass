@@ -62,21 +62,22 @@ class G11CompatMatrixTests(unittest.TestCase):
         self.assertEqual(suite.countTestCases(), stated)
 
     def test_shipped_corpora_evaluate_clean_on_this_runtime(self):
-        # Corpus v1 predates the G25 rule entirely, so it still evaluates
+        # Corpus v1 predates the G25 rule entirely and corpus v7 (G26)
+        # re-measures n11 with a revised label, so both still evaluate
         # clean. Corpora v2–v4 and v6 carry exactly the n11 mismatch: n11
         # documents download-then-run as a negative for the G9
         # direct-pipe rule, and the G25 rule closes that scope limit, so
-        # the frozen manifests are untouched and corpus v7 (G26)
-        # re-measures with revised fixtures.
+        # the frozen manifests are untouched.
         for corpus, version, entries, tp, fp, precision in (
                 ("v1", "1", 20, 9, 0, 1.0), ("v2", "2", 27, 11, 1, 11 / 12),
                 ("v3", "3", 37, 16, 1, 16 / 17), ("v4", "4", 47, 21, 1, 21 / 22),
-                ("v6", "6", 67, 34, 1, 34 / 35)):
+                ("v6", "6", 67, 34, 1, 34 / 35),
+                ("v7", "7", 77, 40, 0, 1.0)):
             with self.subTest(corpus=corpus):
                 result = bg.evaluate_corpus(str(REPO / "corpus" / corpus))
                 self.assertEqual(result["corpus_version"], version)
                 self.assertEqual(result["entries_evaluated"], entries)
-                if corpus == "v1":
+                if corpus in ("v1", "v7"):
                     self.assertEqual(result["mismatches"], [])
                 else:
                     self.assertEqual(len(result["mismatches"]), 1)
@@ -148,8 +149,8 @@ class G11CompatMatrixTests(unittest.TestCase):
 
     def test_version_matches_milestone_tag(self):
         # Jakob's standing tag rule: the in-code VERSION follows the tag.
-        self.assertEqual(bg.VERSION, "0.1.22")
-        self.assertIn("v0.1.22", ROADMAP.read_text(encoding="utf-8"))
+        self.assertEqual(bg.VERSION, "0.1.23")
+        self.assertIn("v0.1.23", ROADMAP.read_text(encoding="utf-8"))
         self.assertIn("v0.1.19", CHANGELOG.read_text(encoding="utf-8"))
         tracker = MILESTONES.read_text(encoding="utf-8")
         g11 = [line for line in tracker.splitlines() if "G11 —" in line]
