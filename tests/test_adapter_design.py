@@ -72,7 +72,7 @@ class AdapterDesignTests(unittest.TestCase):
 
     def test_version_matches_milestone_tag(self):
         # Jakob's standing tag rule: the in-code VERSION follows the tag.
-        self.assertEqual(bg.VERSION, "0.1.24")
+        self.assertEqual(bg.VERSION, "0.1.25")
 
 
 if __name__ == "__main__":
