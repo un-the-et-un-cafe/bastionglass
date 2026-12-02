@@ -1,6 +1,6 @@
 # Capability roadmap and evidence gates
 
-Status: proposed development direction, 2026-10-30. This document changes no runtime permissions or behavior. The current executable is v0.1.47 (G51 Labeled evaluation corpus v16, 2 Dec 2026). There is no promised delivery date, funded deployment, certification or guaranteed detection rate.
+Status: proposed development direction, 2026-10-30. This document changes no runtime permissions or behavior. The current executable is v0.1.48 (G52 whole-final-segment residual study, 2 Dec 2026). There is no promised delivery date, funded deployment, certification or guaranteed detection rate.
 
 ## Implemented versus intended
 

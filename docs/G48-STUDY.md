@@ -124,7 +124,13 @@ unchanged. The rule stays candidate-only.
   textually identical to the pinned detection shape
   (`https://example.invalid/<token>`), so no position rule can
   separate them; separating them would need host or content context
-  the tool does not have.
+  the tool does not have. **Update (G52, 2 Dec 2026 — see
+  `docs/G52-STUDY.md`): nine candidate contexts were measured
+  (scheme, host, path depth / preceding-segment literal, token
+  shape, same-line flags, same-file variable assignment, nearby
+  keywords, GitHub CRC32 checksum validation, file path) and none
+  separates the two classes — the rule is unchanged and the residual
+  stands as a documented known false positive.**
 - A token as a non-final path segment (`/<token>/file`) no longer
   fires. Some services do put credentials in a non-final path
   segment (webhook-style URLs such as Telegram `bot<token>/…`); that

@@ -8,6 +8,7 @@ import tempfile
 import time
 import unittest
 from unittest.mock import patch
+import zlib
 import bastionglass as bg
 
 
@@ -564,6 +565,125 @@ class Suite(unittest.TestCase):
         findings = bg.inspect_source(raw)["findings"]
         self.assertLess(time.monotonic() - start, 2.0)
         self.assertEqual(findings, [])
+
+    def test_credential_in_url_final_segment_residual_detected(self):
+        # G52 (docs/G52-STUDY.md): the G48 section 6 residual — a
+        # token-shaped string as the whole final path segment still
+        # fires, including a benign final-segment id, because it is
+        # textually identical to the pinned detection shape (corpus p79
+        # and the G23 unit test). These shapes are a documented known
+        # false positive of a candidate-only rule, not clean fixtures:
+        # they cannot join fixtures/benign/, because they fire.
+        sk = b"sk-" + b"abcdefghij1234567890abcdef12"
+        ghp = b"ghp_" + b"abcdefghij1234567890abcdefghij12"
+        xoxb = b"xoxb-" + b"1234567890ab"
+        akia = b"AKIA" + b"IOSFODNN7EXAMPLE"
+        for raw in (
+            b"curl \"https://api.example.com/v1/" + ghp + b"\"\n",
+            b"curl \"https://api.example.com/v1/" + sk + b"\"\n",
+            b"curl \"https://api.example.com/users/" + akia + b"\"\n",
+            b"curl \"https://api.example.com/v2/" + xoxb + b"?format=json\"\n",
+            b"curl \"https://api.example.com/" + ghp + b"\"\n",
+            # The identity case: these bytes are corpus p51 (a documented
+            # detection) and, read as a local file whose name happens to
+            # be token-shaped, a benign final-segment id.
+            b"curl \"file:///tmp/" + ghp + b"\"\n",
+        ):
+            findings = bg.inspect_source(raw)["findings"]
+            self.assertEqual([f["rule_id"] for f in findings], ["code.credential_in_header_or_url_candidate"])
+            self.assertEqual(findings[0]["classification"], "candidate_requires_review")
+            self.assertEqual(findings[0]["matches"], 1)
+
+    def test_credential_in_url_final_segment_context_swaps(self):
+        # G52 (docs/G52-STUDY.md): no host or content context the tool
+        # already observes separates a benign final-segment id from a
+        # credential token. Each pair below differs only in the named
+        # dimension and fires identically on both sides: the benign id
+        # fires on the pinned detection host, the credential fires on an
+        # api host; a credential sits after /v1/ and a benign id after
+        # /tmp/; the same flags, the same variable-assignment context
+        # and the same nearby keywords appear on both sides; and the
+        # finding is identical under a plain path and under a tests/
+        # path, because inspect_source takes only bytes.
+        sk = b"sk-" + b"abcdefghij1234567890abcdef12"
+        ghp = b"ghp_" + b"abcdefghij1234567890abcdefghij12"
+        for raw in (
+            b"curl \"https://example.invalid/v1/" + ghp + b"\"\n",
+            b"curl \"https://api.github.com/" + ghp + b"\"\n",
+            b"curl \"https://example.invalid/v1/" + sk + b"\"\n",
+            b"curl -H \"Authorization: Bearer $TOKEN\" \"https://api.example.com/v1/" + ghp + b"\"\n",
+            b"curl -H \"Authorization: Bearer $TOKEN\" \"https://example.invalid/" + ghp + b"\"\n",
+            b"curl -o out \"https://api.example.com/v1/" + ghp + b"\"\n",
+            b"curl -o out \"https://example.invalid/" + ghp + b"\"\n",
+            b"TOKEN=" + ghp + b"\ncurl \"https://example.invalid/" + ghp + b"\"\n",
+            b"RESOURCE_ID=" + ghp + b"\ncurl \"https://api.example.com/v1/" + ghp + b"\"\n",
+            b"# fetch the resource token\ncurl \"https://api.example.com/v1/" + ghp + b"\"\n",
+            b"# fetch the daily report\ncurl \"https://example.invalid/" + ghp + b"\"\n",
+        ):
+            findings = bg.inspect_source(raw)["findings"]
+            self.assertEqual([f["rule_id"] for f in findings], ["code.credential_in_header_or_url_candidate"])
+        # A $TOKEN reference never fires, with or without an earlier
+        # literal assignment — the rule sees the literal only.
+        findings = bg.inspect_source(
+            b"TOKEN=" + ghp + b"\ncurl \"https://example.invalid/$TOKEN\"\n")["findings"]
+        self.assertEqual(findings, [])
+        # File path is not an input to the rule: the same bytes under a
+        # plain path and under a tests/ path report the same finding.
+        (self.project / "plain.sh").write_text(
+            "curl \"https://api.example.com/v1/" + ghp.decode() + "\"\n")
+        (self.project / "tests").mkdir(exist_ok=True)
+        (self.project / "tests" / "test_fetch.sh").write_text(
+            "curl \"https://api.example.com/v1/" + ghp.decode() + "\"\n")
+        report = self.scan(["plain.sh", "tests/test_fetch.sh"])
+        self.assertTrue(report["complete"])
+        self.assertEqual(
+            [[f["rule_id"] for f in entry["findings"]] for entry in report["files"]],
+            [["code.credential_in_header_or_url_candidate"],
+             ["code.credential_in_header_or_url_candidate"]])
+
+    def test_credential_in_url_final_segment_checksum_rejects_synthetic(self):
+        # G52 (docs/G52-STUDY.md section 3, candidate E): GitHub
+        # classic PATs are ghp_ + 36 characters, the last six being a
+        # base62-encoded CRC32 of the first 30. The corpus fixtures are
+        # synthetic by design — real credentials must never enter the
+        # repo — and their ghp_ body is 32 characters, not 36, so it
+        # cannot carry that checksum at all; the analogous check over
+        # the fixtures' own 26/6 split also fails under either base62
+        # alphabet ordering. Checksum validation therefore cannot be
+        # adopted without losing documented detections p51/p79/p80.
+        ghp = "ghp_abcdefghij1234567890abcdefghij12"
+        body = ghp[4:]
+        self.assertEqual(len(body), 32)
+        for alphabet in ("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
+                         "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"):
+            crc = zlib.crc32(body[:26].encode()) & 0xFFFFFFFF
+            encoded = ""
+            value = crc
+            while value:
+                encoded = alphabet[value % 62] + encoded
+                value //= 62
+            self.assertNotEqual(encoded.rjust(6, alphabet[0]), body[26:])
+
+    def test_credential_in_url_final_segment_malformed_and_many_lines(self):
+        # G52: the residual is shape-driven, not context-driven — a
+        # too-short lookalike as the whole final segment does not fire,
+        # and 2,000 final-segment-token lines scan fast: the
+        # final-segment branch succeeds immediately, unlike the G48
+        # maximal-work case, and stays linear.
+        for raw in (
+            b"curl \"https://api.example.com/v1/sk-abc\"\n",
+            b"curl \"https://example.invalid/sk-abc\"\n",
+        ):
+            findings = bg.inspect_source(raw)["findings"]
+            self.assertNotIn("code.credential_in_header_or_url_candidate",
+                             [f["rule_id"] for f in findings])
+            self.assertEqual(findings, [])
+        ghp = b"ghp_" + b"abcdefghij1234567890abcdefghij12"
+        raw = b"curl \"https://example.invalid/" + ghp + b"\"\n" * 2000
+        start = time.monotonic()
+        findings = bg.inspect_source(raw)["findings"]
+        self.assertLess(time.monotonic() - start, 2.0)
+        self.assertEqual([f["rule_id"] for f in findings], ["code.credential_in_header_or_url_candidate"])
 
     def test_credential_in_header_or_url_negatives(self):
         # A variable reference, a too-short lookalike, a token with no
