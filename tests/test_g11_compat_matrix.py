@@ -63,7 +63,8 @@ class G11CompatMatrixTests(unittest.TestCase):
 
     def test_shipped_corpora_evaluate_clean_on_this_runtime(self):
         for corpus, version, entries in (("v1", "1", 20), ("v2", "2", 27),
-                                         ("v3", "3", 37), ("v4", "4", 47)):
+                                         ("v3", "3", 37), ("v4", "4", 47),
+                                         ("v5", "5", 57)):
             with self.subTest(corpus=corpus):
                 result = bg.evaluate_corpus(str(REPO / "corpus" / corpus))
                 self.assertEqual(result["corpus_version"], version)
@@ -114,9 +115,9 @@ class G11CompatMatrixTests(unittest.TestCase):
 
     def test_version_matches_milestone_tag(self):
         # Jakob's standing tag rule: the in-code VERSION follows the tag.
-        self.assertEqual(bg.VERSION, "0.1.18")
-        self.assertIn("v0.1.18", ROADMAP.read_text(encoding="utf-8"))
-        self.assertIn("v0.1.18", CHANGELOG.read_text(encoding="utf-8"))
+        self.assertEqual(bg.VERSION, "0.1.19")
+        self.assertIn("v0.1.19", ROADMAP.read_text(encoding="utf-8"))
+        self.assertIn("v0.1.19", CHANGELOG.read_text(encoding="utf-8"))
         tracker = MILESTONES.read_text(encoding="utf-8")
         g11 = [line for line in tracker.splitlines() if "G11 —" in line]
         self.assertEqual(len(g11), 1)
