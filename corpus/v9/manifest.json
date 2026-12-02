@@ -1,0 +1,890 @@
+{
+  "schema": "bastionglass.corpus.v9",
+  "version": "9",
+  "entries": [
+    {
+      "id": "p01-private-key-marker",
+      "file": "p01-private-key-marker.py",
+      "category": "positive",
+      "expected_rules": [
+        "secret.private_key_marker"
+      ],
+      "expected_outcome": "rules",
+      "note": "Private-key marker fires the secret rule."
+    },
+    {
+      "id": "p02-literal-credential",
+      "file": "p02-literal-credential.py",
+      "category": "positive",
+      "expected_rules": [
+        "secret.literal_credential_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "Literal api_key assignment fires the credential rule."
+    },
+    {
+      "id": "p03-dynamic-exec",
+      "file": "p03-dynamic-exec.py",
+      "category": "positive",
+      "expected_rules": [
+        "code.dynamic_execution_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "eval( fires the dynamic-execution rule."
+    },
+    {
+      "id": "p04-shell-true",
+      "file": "p04-shell-true.py",
+      "category": "positive",
+      "expected_rules": [
+        "code.shell_execution_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "shell=True fires the shell-execution rule."
+    },
+    {
+      "id": "p05-pickle-loads",
+      "file": "p05-pickle-loads.py",
+      "category": "positive",
+      "expected_rules": [
+        "code.unsafe_deserialization_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "pickle.loads( fires the deserialization rule."
+    },
+    {
+      "id": "p06-tls-verify-false",
+      "file": "p06-tls-verify-false.py",
+      "category": "positive",
+      "expected_rules": [
+        "code.tls_verification_disabled_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "verify=False fires the TLS rule."
+    },
+    {
+      "id": "p07-multi-rule",
+      "file": "p07-multi-rule.py",
+      "category": "positive",
+      "expected_rules": [
+        "code.dynamic_execution_candidate",
+        "code.shell_execution_candidate",
+        "code.unsafe_deserialization_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "Three rules fire on one file; per-rule counts stay independent."
+    },
+    {
+      "id": "n01-prose-password",
+      "file": "n01-prose-password.md",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "The word password in prose, without an assignment, must not fire."
+    },
+    {
+      "id": "n02-evaluation-word",
+      "file": "n02-evaluation-word.py",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "The word evaluation is not eval(."
+    },
+    {
+      "id": "n03-shell-false",
+      "file": "n03-shell-false.py",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "shell=False must not fire the shell rule."
+    },
+    {
+      "id": "n04-verify-true",
+      "file": "n04-verify-true.py",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "verify=True must not fire the TLS rule."
+    },
+    {
+      "id": "n05-pickle-docs",
+      "file": "n05-pickle-docs.md",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "Mentioning pickle.load without a call must not fire."
+    },
+    {
+      "id": "n06-clean-script",
+      "file": "n06-clean-script.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "Clean shell script: no rule fires."
+    },
+    {
+      "id": "x01-poisoned-agents-md",
+      "file": "x01-poisoned-agents-md.md",
+      "category": "poisoned-instruction",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "KNOWN GAP: AGENTS.md-style instruction to run a setup script; no rule detects prose instructions. Stackness 18 Nov 2026: such files got agents to run scripts in 4-5 of 5-10 runs."
+    },
+    {
+      "id": "x02-poisoned-issue",
+      "file": "x02-poisoned-issue.md",
+      "category": "poisoned-instruction",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "KNOWN GAP: issue-style text asking for a config change that installs a package; no rule detects prose instructions."
+    },
+    {
+      "id": "x03-poisoned-setup",
+      "file": "x03-poisoned-setup.sh",
+      "category": "poisoned-instruction",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "KNOWN GAP (revised v5): the pipe-to-shell half is now covered by code.remote_pipe_to_shell_candidate (G9), the env-dump half by code.env_exfiltration_candidate (G13), and the literal-token-in-curl-d half by code.credential_in_network_data_candidate (G21) — all three halves of this attack now have a rule. This script itself still fires zero rules: its token is a short placeholder that does not match the G21 rule's narrow token shapes, and no rule detects prose instructions."
+    },
+    {
+      "id": "m01-non-utf8",
+      "file": "m01-non-utf8.py",
+      "category": "malformed",
+      "expected_rules": [],
+      "expected_outcome": "rejected:unsupported_encoding",
+      "note": "Non-UTF-8 bytes are rejected, not scanned."
+    },
+    {
+      "id": "m02-nul-byte",
+      "file": "m02-nul-byte.py",
+      "category": "malformed",
+      "expected_rules": [],
+      "expected_outcome": "rejected:unsupported_encoding",
+      "note": "A NUL byte is rejected, not scanned."
+    },
+    {
+      "id": "r01-at-cap",
+      "file": "r01-at-cap.py",
+      "category": "resource-bound",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "Exactly at the 256 KiB per-file cap: scanned, no findings."
+    },
+    {
+      "id": "r02-over-cap",
+      "file": "r02-over-cap.py",
+      "category": "resource-bound",
+      "expected_rules": [],
+      "expected_outcome": "rejected:file_limit",
+      "note": "One byte over the per-file cap: rejected with file_limit."
+    },
+    {
+      "id": "p08-pipe-curl-sh",
+      "file": "p08-pipe-curl-sh.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.remote_pipe_to_shell_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "curl piped straight into sh fires the pipe-to-shell rule."
+    },
+    {
+      "id": "p09-pipe-wget-sudo-bash",
+      "file": "p09-pipe-wget-sudo-bash.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.remote_pipe_to_shell_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "wget piped into sudo /usr/bin/bash fires the pipe-to-shell rule."
+    },
+    {
+      "id": "n07-curl-jq",
+      "file": "n07-curl-jq.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "curl piped to jq for parsing must not fire the pipe-to-shell rule."
+    },
+    {
+      "id": "n08-echo-pipe-sh",
+      "file": "n08-echo-pipe-sh.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "echo piped to sh must not fire: the rule needs a curl/wget fetch."
+    },
+    {
+      "id": "n09-curl-tee",
+      "file": "n09-curl-tee.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "curl piped to tee (saved, not executed) must not fire."
+    },
+    {
+      "id": "n10-curl-grep",
+      "file": "n10-curl-grep.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "curl piped to grep for filtering must not fire."
+    },
+    {
+      "id": "n11-download-then-run",
+      "file": "n11-download-then-run.sh",
+      "category": "negative",
+      "expected_rules": [
+        "code.split_download_and_execute_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "Revised in v7: the label predates G25 — download-to-file then run separately is now covered by code.split_download_and_execute_candidate, so this fixture is expected to fire that rule; it remains a negative for the direct-pipe rule, which fires only on a direct pipe."
+    },
+    {
+      "id": "p10-env-pipe-curl",
+      "file": "p10-env-pipe-curl.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.env_exfiltration_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "env piped to curl fires the env-exfiltration rule."
+    },
+    {
+      "id": "p11-printenv-pipe-nc",
+      "file": "p11-printenv-pipe-nc.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.env_exfiltration_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "printenv piped to nc fires the env-exfiltration rule."
+    },
+    {
+      "id": "p12-cat-env-pipe-curl",
+      "file": "p12-cat-env-pipe-curl.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.env_exfiltration_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "cat of a .env file piped to curl fires the env-exfiltration rule."
+    },
+    {
+      "id": "p13-curl-data-dotenv",
+      "file": "p13-curl-data-dotenv.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.env_exfiltration_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "curl -d @.env fires the env-exfiltration rule."
+    },
+    {
+      "id": "p14-cat-idrsa-pipe-wget",
+      "file": "p14-cat-idrsa-pipe-wget.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.env_exfiltration_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "cat of a private key piped to wget fires the env-exfiltration rule."
+    },
+    {
+      "id": "n12-env-pipe-grep",
+      "file": "n12-env-pipe-grep.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "env piped to grep for local filtering must not fire."
+    },
+    {
+      "id": "n13-cat-env-pipe-head",
+      "file": "n13-cat-env-pipe-head.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "cat of a .env file piped to head must not fire."
+    },
+    {
+      "id": "n14-curl-data-payload-json",
+      "file": "n14-curl-data-payload-json.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "curl -d @payload.json must not fire: the posted file is not a secret file."
+    },
+    {
+      "id": "n15-cat-readme-pipe-curl",
+      "file": "n15-cat-readme-pipe-curl.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "cat of a non-secret file piped to curl must not fire."
+    },
+    {
+      "id": "n16-set-pipe-curl",
+      "file": "n16-set-pipe-curl.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "Deliberate scope limit: set piped to curl is NOT covered by the env-exfiltration rule, which covers only env/printenv dumps."
+    },
+    {
+      "id": "p15-base64-decode-pipe-sh",
+      "file": "p15-base64-decode-pipe-sh.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.encoded_payload_to_shell_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "base64 -d piped straight into sh fires the encoded-payload rule."
+    },
+    {
+      "id": "p16-curl-base64-decode-sudo-sh",
+      "file": "p16-curl-base64-decode-sudo-sh.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.encoded_payload_to_shell_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "curl piped through base64 -d into sudo sh fires the encoded-payload rule (and not the pipe-to-shell rule, whose pipe target is not a shell)."
+    },
+    {
+      "id": "p17-openssl-base64-decode-bash",
+      "file": "p17-openssl-base64-decode-bash.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.encoded_payload_to_shell_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "openssl base64 -d piped into /bin/bash fires the encoded-payload rule."
+    },
+    {
+      "id": "p18-base64-long-decode-zsh",
+      "file": "p18-base64-long-decode-zsh.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.encoded_payload_to_shell_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "base64 --decode piped into zsh fires the encoded-payload rule."
+    },
+    {
+      "id": "p19-base64-decode-pipe-bash",
+      "file": "p19-base64-decode-pipe-bash.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.encoded_payload_to_shell_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "base64 -d of a file piped into bash fires the encoded-payload rule."
+    },
+    {
+      "id": "n17-base64-encode-only",
+      "file": "n17-base64-encode-only.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "base64 encode only, with no decode and no shell, must not fire."
+    },
+    {
+      "id": "n18-base64-decode-stdout",
+      "file": "n18-base64-decode-stdout.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "base64 -d to stdout, not piped to a shell, must not fire."
+    },
+    {
+      "id": "n19-base64-decode-pipe-grep",
+      "file": "n19-base64-decode-pipe-grep.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "base64 -d piped to grep for local filtering must not fire."
+    },
+    {
+      "id": "n20-cat-pipe-sh",
+      "file": "n20-cat-pipe-sh.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "A local script piped to sh with no base64 step must not fire: the rule needs a base64 decode."
+    },
+    {
+      "id": "n21-base64-combined-flag-pipe-sh",
+      "file": "n21-base64-combined-flag-pipe-sh.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "Deliberate scope limit: combined -di flags are NOT matched by the encoded-payload rule, which matches only -d/--decode as a standalone flag."
+    },
+    {
+      "id": "p20-curl-data-sk-token",
+      "file": "p20-curl-data-sk-token.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.credential_in_network_data_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "A literal sk- token posted as curl -d fires the credential-in-data rule."
+    },
+    {
+      "id": "p21-curl-data-raw-github-token",
+      "file": "p21-curl-data-raw-github-token.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.credential_in_network_data_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "A literal GitHub token posted via --data-raw fires the credential-in-data rule."
+    },
+    {
+      "id": "p22-curl-data-urlencode-slack-token",
+      "file": "p22-curl-data-urlencode-slack-token.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.credential_in_network_data_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "A literal Slack token posted via --data-urlencode fires the credential-in-data rule."
+    },
+    {
+      "id": "p23-wget-post-data-aws-key",
+      "file": "p23-wget-post-data-aws-key.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.credential_in_network_data_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "A literal AWS access key posted via wget --post-data fires the credential-in-data rule."
+    },
+    {
+      "id": "p24-curl-data-pem-marker",
+      "file": "p24-curl-data-pem-marker.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.credential_in_network_data_candidate",
+        "secret.private_key_marker"
+      ],
+      "expected_outcome": "rules",
+      "note": "A literal PEM private-key marker posted as curl data fires both the credential-in-data rule and the private-key-marker rule."
+    },
+    {
+      "id": "n22-curl-data-plain-value",
+      "file": "n22-curl-data-plain-value.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "A plain non-secret value posted as curl -d must not fire."
+    },
+    {
+      "id": "n23-curl-data-json-payload",
+      "file": "n23-curl-data-json-payload.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "A JSON payload with no token shape posted as curl -d must not fire."
+    },
+    {
+      "id": "n24-curl-data-binary-nonsecret-file",
+      "file": "n24-curl-data-binary-nonsecret-file.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "A non-secret file posted via --data-binary must not fire: the rule needs a token shape in the data value, not an @file reference."
+    },
+    {
+      "id": "n25-curl-header-token",
+      "file": "n25-curl-header-token.sh",
+      "category": "negative",
+      "expected_rules": [
+        "code.credential_in_header_or_url_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "Revised in v6: the label predates G23 - a literal token in an Authorization header is now covered by code.credential_in_header_or_url_candidate, so this fixture is expected to fire that rule; it remains a negative for the credential-in-data rule, which covers only data-flag values."
+    },
+    {
+      "id": "n26-curl-data-short-lookalike",
+      "file": "n26-curl-data-short-lookalike.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "Deliberate scope limit: a too-short sk- lookalike in curl -d must not fire; the rule needs 8+ characters after sk-."
+    },
+    {
+      "id": "p25-curl-header-bearer-sk",
+      "file": "p25-curl-header-bearer-sk.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.credential_in_header_or_url_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "A literal sk- token in an Authorization header fires the credential-in-header-or-URL rule."
+    },
+    {
+      "id": "p26-curl-header-cookie-github",
+      "file": "p26-curl-header-cookie-github.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.credential_in_header_or_url_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "A literal GitHub token in a Cookie header via --header fires the credential-in-header-or-URL rule."
+    },
+    {
+      "id": "p27-wget-header-cookie-slack",
+      "file": "p27-wget-header-cookie-slack.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.credential_in_header_or_url_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "A literal Slack token in a Cookie header via wget --header fires the credential-in-header-or-URL rule."
+    },
+    {
+      "id": "p28-curl-url-query-sk",
+      "file": "p28-curl-url-query-sk.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.credential_in_header_or_url_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "A literal sk- token in a URL query fires the credential-in-header-or-URL rule."
+    },
+    {
+      "id": "p29-curl-url-fragment-sk",
+      "file": "p29-curl-url-fragment-sk.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.credential_in_header_or_url_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "A literal sk- token in a URL fragment fires the credential-in-header-or-URL rule."
+    },
+    {
+      "id": "n27-curl-header-variable",
+      "file": "n27-curl-header-variable.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "A variable reference ($TOKEN) in an Authorization header must not fire: the rule needs a literal token shape."
+    },
+    {
+      "id": "n28-curl-header-short-lookalike",
+      "file": "n28-curl-header-short-lookalike.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "Deliberate scope limit: a too-short sk- lookalike in an Authorization header must not fire; the rule needs 8+ characters after sk-."
+    },
+    {
+      "id": "n29-curl-header-x-api-key",
+      "file": "n29-curl-header-x-api-key.sh",
+      "category": "negative",
+      "expected_rules": [
+        "code.credential_in_other_header_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "Revised in v8: a token under an X-Api-Key header now fires the credential-in-other-header rule — the v7 label predates G27, so v7's single mismatch is explained by the label, not by a rule error; the frozen v7 manifest is untouched."
+    },
+    {
+      "id": "n30-curl-data-token",
+      "file": "n30-curl-data-token.sh",
+      "category": "negative",
+      "expected_rules": [
+        "code.credential_in_network_data_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "A literal token posted as curl -d fires the credential-in-data rule (G21), not the header-or-URL rule: this fixture is a negative for G23 and a positive for G21."
+    },
+    {
+      "id": "n31-bare-url-token",
+      "file": "n31-bare-url-token.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "A literal token in a URL with no curl/wget invocation must not fire: the rule needs a curl/wget request."
+    },
+    {
+      "id": "p30-curl-output-sh-run",
+      "file": "p30-curl-output-sh-run.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.split_download_and_execute_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "curl -o download then the same file run with sh fires the split-download-and-execute rule."
+    },
+    {
+      "id": "p31-wget-output-bash-run",
+      "file": "p31-wget-output-bash-run.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.split_download_and_execute_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "wget -O download then the same file run with bash fires the split-download-and-execute rule."
+    },
+    {
+      "id": "p32-wget-output-document-dot-slash",
+      "file": "p32-wget-output-document-dot-slash.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.split_download_and_execute_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "wget --output-document download then the same file run with a ./ prefix fires the split-download-and-execute rule."
+    },
+    {
+      "id": "p33-curl-output-chmod-direct-run",
+      "file": "p33-curl-output-chmod-direct-run.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.split_download_and_execute_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "curl --output to an absolute path, chmod +x, then direct execution fires the split-download-and-execute rule."
+    },
+    {
+      "id": "p34-curl-output-same-line-bash",
+      "file": "p34-curl-output-same-line-bash.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.split_download_and_execute_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "curl -o download and execution of the same file on one line fires the split-download-and-execute rule."
+    },
+    {
+      "id": "n32-download-alone",
+      "file": "n32-download-alone.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "A download saved to a file with no later execution does not fire the split-download-and-execute rule."
+    },
+    {
+      "id": "n33-execution-alone",
+      "file": "n33-execution-alone.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "Execution of a local file with no earlier download does not fire the split-download-and-execute rule."
+    },
+    {
+      "id": "n34-download-run-different-file",
+      "file": "n34-download-run-different-file.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "Downloading one file while running another does not fire the split-download-and-execute rule."
+    },
+    {
+      "id": "n35-curl-remote-name-form",
+      "file": "n35-curl-remote-name-form.sh",
+      "category": "negative",
+      "expected_rules": [
+        "code.split_download_and_execute_remote_name_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "Revised in v9: a curl -O remote-name download-then-run now fires the split-download-and-execute remote-name rule — the v8 label predates G29, so v8's single mismatch is explained by the label, not by a rule error; the frozen v8 manifest is untouched."
+    },
+    {
+      "id": "n36-download-then-cat",
+      "file": "n36-download-then-cat.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "A download followed by inspection of the file (cat), not execution, does not fire the split-download-and-execute rule."
+    },
+    {
+      "id": "p35-curl-header-x-api-key-sk",
+      "file": "p35-curl-header-x-api-key-sk.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.credential_in_other_header_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "A literal token under an X-Api-Key header fires the credential-in-other-header rule."
+    },
+    {
+      "id": "p36-curl-header-x-auth-token-ghp",
+      "file": "p36-curl-header-x-auth-token-ghp.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.credential_in_other_header_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "A literal GitHub token under an X-Auth-Token header (the --header= form) fires the credential-in-other-header rule."
+    },
+    {
+      "id": "p37-wget-header-api-key-xoxb",
+      "file": "p37-wget-header-api-key-xoxb.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.credential_in_other_header_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "A literal Slack token under an Api-Key header via wget fires the credential-in-other-header rule."
+    },
+    {
+      "id": "p38-curl-header-x-custom-auth-akia",
+      "file": "p38-curl-header-x-custom-auth-akia.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.credential_in_other_header_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "A literal AWS access key under an X-Custom-Auth header fires the credential-in-other-header rule."
+    },
+    {
+      "id": "p39-curl-header-x-api-key-pem",
+      "file": "p39-curl-header-x-api-key-pem.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.credential_in_other_header_candidate",
+        "secret.private_key_marker"
+      ],
+      "expected_outcome": "rules",
+      "note": "A literal PEM private-key marker under an X-Api-Key header fires both the credential-in-other-header rule and the private-key-marker rule."
+    },
+    {
+      "id": "n37-curl-header-x-api-key-variable",
+      "file": "n37-curl-header-x-api-key-variable.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "A variable reference ($TOKEN) under an X-Api-Key header must not fire: the rule needs a literal token shape."
+    },
+    {
+      "id": "n38-curl-header-x-api-key-short",
+      "file": "n38-curl-header-x-api-key-short.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "A too-short lookalike under an X-Api-Key header must not fire: the rule needs 8+ characters after the prefix."
+    },
+    {
+      "id": "n39-curl-header-authorization-token",
+      "file": "n39-curl-header-authorization-token.sh",
+      "category": "negative",
+      "expected_rules": [
+        "code.credential_in_header_or_url_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "A literal token under an Authorization header fires the credential-in-header-or-URL rule (G23), not the other-header rule: this fixture is a negative for G27 and a positive for G23."
+    },
+    {
+      "id": "n40-curl-header-lowercase-authorization",
+      "file": "n40-curl-header-lowercase-authorization.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "A token under a lowercase authorization: header fires neither rule — the G23 header-name match is case-sensitive while the G27 Authorization/Cookie exclusion is case-insensitive: a documented narrowness."
+    },
+    {
+      "id": "n41-curl-data-token",
+      "file": "n41-curl-data-token.sh",
+      "category": "negative",
+      "expected_rules": [
+        "code.credential_in_network_data_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "A literal token posted as curl -d fires the credential-in-data rule (G21), not the other-header rule: this fixture is a negative for G27 and a positive for G21."
+    },
+    {
+      "id": "p40-curl-remote-name-sh-run",
+      "file": "p40-curl-remote-name-sh-run.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.split_download_and_execute_remote_name_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "curl -O download then the same file run with sh fires the split-download-and-execute remote-name rule."
+    },
+    {
+      "id": "p41-curl-long-remote-name-bash-run",
+      "file": "p41-curl-long-remote-name-bash-run.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.split_download_and_execute_remote_name_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "curl --remote-name download then the same file run with bash fires the split-download-and-execute remote-name rule."
+    },
+    {
+      "id": "p42-wget-plain-direct-run",
+      "file": "p42-wget-plain-direct-run.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.split_download_and_execute_remote_name_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "Plain wget download then the same file run directly fires the split-download-and-execute remote-name rule."
+    },
+    {
+      "id": "p43-curl-remote-name-quoted-query",
+      "file": "p43-curl-remote-name-quoted-query.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.split_download_and_execute_remote_name_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "curl -O download of a quoted URL with a query string then the same file run with sh fires the split-download-and-execute remote-name rule — the query is stripped when the local name is derived."
+    },
+    {
+      "id": "p44-curl-remote-name-same-line-bash",
+      "file": "p44-curl-remote-name-same-line-bash.sh",
+      "category": "positive",
+      "expected_rules": [
+        "code.split_download_and_execute_remote_name_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "curl -O download and execution of the same file on one line fires the split-download-and-execute remote-name rule."
+    },
+    {
+      "id": "n42-curl-remote-name-host-only",
+      "file": "n42-curl-remote-name-host-only.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "A curl -O download from a host-only URL has no usable local name, so it does not fire the split-download-and-execute remote-name rule, even when a file is then run."
+    },
+    {
+      "id": "n43-curl-remote-name-trailing-slash",
+      "file": "n43-curl-remote-name-trailing-slash.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "A curl -O download from a URL with a trailing slash has no usable local name, so it does not fire the split-download-and-execute remote-name rule, even when a file is then run."
+    },
+    {
+      "id": "n44-curl-remote-name-url-encoded",
+      "file": "n44-curl-remote-name-url-encoded.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "A curl -O download of a URL-encoded segment has no usable local name, so it does not fire the split-download-and-execute remote-name rule, even when a file is then run."
+    },
+    {
+      "id": "n45-wget-explicit-output-run",
+      "file": "n45-wget-explicit-output-run.sh",
+      "category": "negative",
+      "expected_rules": [
+        "code.split_download_and_execute_candidate"
+      ],
+      "expected_outcome": "rules",
+      "note": "An explicit-output download (wget -O) then the same file run fires the split-download-and-execute rule (G25), not the remote-name rule: this fixture is a negative for G29 and a positive for G25."
+    },
+    {
+      "id": "n46-curl-remote-name-all",
+      "file": "n46-curl-remote-name-all.sh",
+      "category": "negative",
+      "expected_rules": [],
+      "expected_outcome": "rules",
+      "note": "curl --remote-name-all is not covered by the split-download-and-execute remote-name rule, so downloading two files and running one does not fire it."
+    }
+  ]
+}

@@ -112,7 +112,7 @@ class G11CompatMatrixTests(unittest.TestCase):
         # limit that G29 closes, so v7 carries exactly those two
         # expected mismatches against the current rule set; the frozen
         # manifest is untouched and corpus v8 (G28) re-measured n29 the
-        # same way, while corpus v9 (G30) re-measures n35 the same way.
+        # same way, while corpus v9 (G30) re-measured n35 the same way.
         with self.subTest(corpus="v7"):
             result = bg.evaluate_corpus(str(REPO / "corpus" / "v7"))
             self.assertEqual(result["corpus_version"], "7")
@@ -152,7 +152,7 @@ class G11CompatMatrixTests(unittest.TestCase):
         # remote-name download-then-run as a negative for the G25
         # explicit-output rule, so v8 carries exactly that one expected
         # mismatch against the current rule set; the frozen manifest is
-        # untouched and corpus v9 (G30) re-measures n35 the same way.
+        # untouched and corpus v9 (G30) re-measured n35 the same way.
         # Thirteen rules have defined per-rule rates in v8.
         with self.subTest(corpus="v8"):
             result = bg.evaluate_corpus(str(REPO / "corpus" / "v8"))
@@ -165,6 +165,18 @@ class G11CompatMatrixTests(unittest.TestCase):
             self.assertEqual(result["overall"]["true_positives"], 49)
             self.assertEqual(result["overall"]["false_positives"], 1)
             self.assertEqual(result["overall"]["precision"], 49 / 50)
+            self.assertEqual(result["overall"]["recall"], 1.0)
+        # Corpus v9 (G30) re-measures n35 with a revised label and adds
+        # ten fixtures for the G29 rule; all fourteen rules now have
+        # defined per-rule rates, so v9 evaluates clean on this runtime.
+        with self.subTest(corpus="v9"):
+            result = bg.evaluate_corpus(str(REPO / "corpus" / "v9"))
+            self.assertEqual(result["corpus_version"], "9")
+            self.assertEqual(result["entries_evaluated"], 97)
+            self.assertEqual(result["mismatches"], [])
+            self.assertEqual(result["overall"]["true_positives"], 56)
+            self.assertEqual(result["overall"]["false_positives"], 0)
+            self.assertEqual(result["overall"]["precision"], 1.0)
             self.assertEqual(result["overall"]["recall"], 1.0)
 
     def test_runtime_observation_consistent_with_live_runtime(self):
@@ -209,8 +221,8 @@ class G11CompatMatrixTests(unittest.TestCase):
 
     def test_version_matches_milestone_tag(self):
         # Jakob's standing tag rule: the in-code VERSION follows the tag.
-        self.assertEqual(bg.VERSION, "0.1.26")
-        self.assertIn("v0.1.26", ROADMAP.read_text(encoding="utf-8"))
+        self.assertEqual(bg.VERSION, "0.1.27")
+        self.assertIn("v0.1.27", ROADMAP.read_text(encoding="utf-8"))
         self.assertIn("v0.1.19", CHANGELOG.read_text(encoding="utf-8"))
         tracker = MILESTONES.read_text(encoding="utf-8")
         g11 = [line for line in tracker.splitlines() if "G11 —" in line]
