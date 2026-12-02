@@ -194,3 +194,11 @@ the G38 benign multi-file fixtures pass, and the threat-model
 "Source → findings" row is updated from "correlated by a function
 not yet wired into scan reports" to the wired behaviour. A failed
 gate blocks the wiring, not honest reporting of the limitation.
+
+Status update (G39, 2 Dec 2026): the measurement leg is complete —
+the G38 benign multi-file fixtures pass (zero correlations in both
+manifest orders, with sensitivity controls) and corpus v12 measures
+the shape on 15 labeled multi-file entries (132/132 expectations
+match; correlation precision/recall 1.0 on TP 7 / TN 8). The wiring
+decision itself is the next milestone (G40); until it lands, the
+function stays unwired and real scans report nothing new.

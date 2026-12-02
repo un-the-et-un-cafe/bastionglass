@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.34"
+VERSION = "0.1.35"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -1057,6 +1057,7 @@ def _parse_corpus_manifest(raw: bytes) -> dict:
             ("bastionglass.corpus.v9", "9"),
             ("bastionglass.corpus.v10", "10"),
             ("bastionglass.corpus.v11", "11"),
+            ("bastionglass.corpus.v12", "12"),
     }:
         reject("invalid_corpus")
     entries = value["entries"]
@@ -1065,23 +1066,55 @@ def _parse_corpus_manifest(raw: bytes) -> dict:
     known_rules = {rule_id for rule_id, _ in RULES}
     seen_ids = set()
     for entry in entries:
-        if not isinstance(entry, dict) or set(entry) != {"id", "file", "category", "expected_rules", "expected_outcome", "note"}:
+        if not isinstance(entry, dict):
             reject("invalid_corpus")
-        entry_id, name, category, expected, outcome, note = (
-            entry["id"], entry["file"], entry["category"], entry["expected_rules"], entry["expected_outcome"], entry["note"])
-        if not isinstance(entry_id, str) or not entry_id or entry_id in seen_ids:
-            reject("invalid_corpus")
-        seen_ids.add(entry_id)
-        try:
-            relative_parts(name)
-        except BoundaryError:
-            reject("invalid_corpus")
-        if category not in CORPUS_CATEGORIES:
-            reject("invalid_corpus")
-        if (not isinstance(expected, list) or len(set(expected)) != len(expected)
-                or any(not isinstance(rule_id, str) or rule_id not in known_rules for rule_id in expected)):
-            reject("invalid_corpus")
-        if outcome != "rules" and not (isinstance(outcome, str) and re.fullmatch(r"rejected:[a-z_]+", outcome)):
+        keys = set(entry)
+        if keys == {"id", "file", "category", "expected_rules", "expected_outcome", "note"}:
+            entry_id, name, category, expected, outcome, note = (
+                entry["id"], entry["file"], entry["category"], entry["expected_rules"], entry["expected_outcome"], entry["note"])
+            if not isinstance(entry_id, str) or not entry_id or entry_id in seen_ids:
+                reject("invalid_corpus")
+            seen_ids.add(entry_id)
+            try:
+                relative_parts(name)
+            except BoundaryError:
+                reject("invalid_corpus")
+            if category not in CORPUS_CATEGORIES:
+                reject("invalid_corpus")
+            if (not isinstance(expected, list) or len(set(expected)) != len(expected)
+                    or any(not isinstance(rule_id, str) or rule_id not in known_rules for rule_id in expected)):
+                reject("invalid_corpus")
+            if outcome != "rules" and not (isinstance(outcome, str) and re.fullmatch(r"rejected:[a-z_]+", outcome)):
+                reject("invalid_corpus")
+        elif keys == {"id", "files", "category", "expected_rules", "expected_outcome", "note"}:
+            # Multi-file entry (G39, corpus v12 only): the entry lists the
+            # workspace files the G37 correlation runs over, in manifest
+            # order. The correlation is not a rule, so expected_rules must
+            # be empty and the outcome is the correlation result, not a
+            # rule set. Older corpus versions cannot carry this shape.
+            if value["version"] != "12":
+                reject("invalid_corpus")
+            entry_id, names, category, expected, outcome, note = (
+                entry["id"], entry["files"], entry["category"], entry["expected_rules"], entry["expected_outcome"], entry["note"])
+            if not isinstance(entry_id, str) or not entry_id or entry_id in seen_ids:
+                reject("invalid_corpus")
+            seen_ids.add(entry_id)
+            if (not isinstance(names, list) or not 2 <= len(names) <= MAX_FILES
+                    or any(not isinstance(name, str) for name in names)
+                    or len(set(names)) != len(names)):
+                reject("invalid_corpus")
+            try:
+                for name in names:
+                    relative_parts(name)
+            except BoundaryError:
+                reject("invalid_corpus")
+            if category not in CORPUS_CATEGORIES:
+                reject("invalid_corpus")
+            if expected != []:
+                reject("invalid_corpus")
+            if outcome not in {"correlation", "no_correlation"}:
+                reject("invalid_corpus")
+        else:
             reject("invalid_corpus")
         if not isinstance(note, str) or len(note) > 512:
             reject("invalid_corpus")
@@ -1106,43 +1139,83 @@ def evaluate_corpus(corpus_dir: str) -> dict:
     entries, the list of mismatches, and the poisoned-instruction entries as
     known gaps. Fixture content is never echoed. A perfect score is a claim
     about this synthetic corpus only, never about production efficacy.
+    Multi-file entries (corpus v12 only) list the workspace files the G37
+    cross-file correlation runs over, in manifest order; their
+    precision/recall is reported under the "correlation" key and never
+    touches the per-rule stats, because the correlation is not a rule.
     """
     if not isinstance(corpus_dir, str) or not corpus_dir:
         reject("invalid_corpus")
     manifest = _parse_corpus_manifest(_read_bounded_plain(os.path.join(corpus_dir, "manifest.json"), MAX_CORPUS_MANIFEST_BYTES))
     rule_ids = [rule_id for rule_id, _ in RULES]
     stats = {rule_id: {"true_positives": 0, "false_positives": 0, "false_negatives": 0, "true_negatives": 0} for rule_id in rule_ids}
+    correlation_stats = {"true_positives": 0, "false_positives": 0, "false_negatives": 0, "true_negatives": 0}
+    has_multifile = False
     mismatches = []
     known_gaps = []
     evaluated = 0
     for entry in manifest["entries"]:
-        raw = _read_bounded_plain(os.path.join(corpus_dir, "fixtures", entry["file"]), MAX_FILE_BYTES + 1)
-        try:
-            actual_rules = sorted({finding["rule_id"] for finding in inspect_source(raw)["findings"]})
-            actual_outcome = "rules"
-        except BoundaryError as error:
-            actual_rules = []
-            actual_outcome = "rejected:" + str(error)
-        expected_rules = sorted(entry["expected_rules"])
-        if entry["expected_outcome"] == "rules":
-            match = actual_outcome == "rules" and actual_rules == expected_rules
-            for rule_id in rule_ids:
-                if rule_id in expected_rules and rule_id in actual_rules:
-                    stats[rule_id]["true_positives"] += 1
-                elif rule_id in actual_rules:
-                    stats[rule_id]["false_positives"] += 1
-                elif rule_id in expected_rules:
-                    stats[rule_id]["false_negatives"] += 1
+        if "files" in entry:
+            # Multi-file entry (G39): measure the G37 cross-file
+            # correlation over the listed files. A rejection is a
+            # mismatch against a correlation expectation, and counts as
+            # a false negative (expected correlation, none observed) or
+            # a true negative (expected none, none observed) — the same
+            # counting the single-file path applies to rejected reads.
+            has_multifile = True
+            try:
+                raws = [_read_bounded_plain(os.path.join(corpus_dir, "fixtures", name), MAX_FILE_BYTES + 1)
+                        for name in entry["files"]]
+                actual_outcome = ("correlation"
+                                  if correlate_cross_file_download_execute(raws)["correlations"]
+                                  else "no_correlation")
+            except BoundaryError as error:
+                actual_outcome = "rejected:" + str(error)
+            expected_outcome = entry["expected_outcome"]
+            match = actual_outcome == expected_outcome
+            if expected_outcome == "correlation":
+                if actual_outcome == "correlation":
+                    correlation_stats["true_positives"] += 1
                 else:
-                    stats[rule_id]["true_negatives"] += 1
+                    correlation_stats["false_negatives"] += 1
+            elif actual_outcome == "correlation":
+                correlation_stats["false_positives"] += 1
+            else:
+                correlation_stats["true_negatives"] += 1
+            if not match:
+                mismatches.append({
+                    "id": entry["id"],
+                    "expected": expected_outcome,
+                    "actual": actual_outcome,
+                })
         else:
-            match = actual_outcome == entry["expected_outcome"]
-        if not match:
-            mismatches.append({
-                "id": entry["id"],
-                "expected": expected_rules if entry["expected_outcome"] == "rules" else entry["expected_outcome"],
-                "actual": actual_rules if actual_outcome == "rules" else actual_outcome,
-            })
+            raw = _read_bounded_plain(os.path.join(corpus_dir, "fixtures", entry["file"]), MAX_FILE_BYTES + 1)
+            try:
+                actual_rules = sorted({finding["rule_id"] for finding in inspect_source(raw)["findings"]})
+                actual_outcome = "rules"
+            except BoundaryError as error:
+                actual_rules = []
+                actual_outcome = "rejected:" + str(error)
+            expected_rules = sorted(entry["expected_rules"])
+            if entry["expected_outcome"] == "rules":
+                match = actual_outcome == "rules" and actual_rules == expected_rules
+                for rule_id in rule_ids:
+                    if rule_id in expected_rules and rule_id in actual_rules:
+                        stats[rule_id]["true_positives"] += 1
+                    elif rule_id in actual_rules:
+                        stats[rule_id]["false_positives"] += 1
+                    elif rule_id in expected_rules:
+                        stats[rule_id]["false_negatives"] += 1
+                    else:
+                        stats[rule_id]["true_negatives"] += 1
+            else:
+                match = actual_outcome == entry["expected_outcome"]
+            if not match:
+                mismatches.append({
+                    "id": entry["id"],
+                    "expected": expected_rules if entry["expected_outcome"] == "rules" else entry["expected_outcome"],
+                    "actual": actual_rules if actual_outcome == "rules" else actual_outcome,
+                })
         if entry["category"] == "poisoned-instruction":
             known_gaps.append({"id": entry["id"], "note": entry["note"]})
         evaluated += 1
@@ -1151,12 +1224,19 @@ def evaluate_corpus(corpus_dir: str) -> dict:
     overall = dict(totals)
     overall["precision"] = totals["true_positives"] / (totals["true_positives"] + totals["false_positives"]) if totals["true_positives"] + totals["false_positives"] else None
     overall["recall"] = totals["true_positives"] / (totals["true_positives"] + totals["false_negatives"]) if totals["true_positives"] + totals["false_negatives"] else None
-    return {
+    result = {
         "schema": "bastionglass.corpus-evaluation.v1", "corpus_version": manifest["version"],
         "entries_evaluated": evaluated, "mismatches": mismatches, "per_rule": per_rule,
         "overall": overall, "known_gaps": known_gaps, "corpus_limits": CORPUS_LIMITS,
         "security_verdict": "not_provided",
     }
+    if has_multifile:
+        correlation = dict(correlation_stats)
+        tp, fp, fn = (correlation_stats[key] for key in ("true_positives", "false_positives", "false_negatives"))
+        correlation["precision"] = tp / (tp + fp) if tp + fp else None
+        correlation["recall"] = tp / (tp + fn) if tp + fn else None
+        result["correlation"] = correlation
+    return result
 
 
 class RedactedParser(argparse.ArgumentParser):
