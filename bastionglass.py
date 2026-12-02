@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.37"
+VERSION = "0.1.38"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -1344,6 +1344,7 @@ def _parse_corpus_manifest(raw: bytes) -> dict:
             ("bastionglass.corpus.v10", "10"),
             ("bastionglass.corpus.v11", "11"),
             ("bastionglass.corpus.v12", "12"),
+            ("bastionglass.corpus.v13", "13"),
     }:
         reject("invalid_corpus")
     entries = value["entries"]
@@ -1373,12 +1374,12 @@ def _parse_corpus_manifest(raw: bytes) -> dict:
             if outcome != "rules" and not (isinstance(outcome, str) and re.fullmatch(r"rejected:[a-z_]+", outcome)):
                 reject("invalid_corpus")
         elif keys == {"id", "files", "category", "expected_rules", "expected_outcome", "note"}:
-            # Multi-file entry (G39, corpus v12 only): the entry lists the
+            # Multi-file entry (G39, corpus v12/v13): the entry lists the
             # workspace files the G37 correlation runs over, in manifest
             # order. The correlation is not a rule, so expected_rules must
             # be empty and the outcome is the correlation result, not a
             # rule set. Older corpus versions cannot carry this shape.
-            if value["version"] != "12":
+            if value["version"] not in {"12", "13"}:
                 reject("invalid_corpus")
             entry_id, names, category, expected, outcome, note = (
                 entry["id"], entry["files"], entry["category"], entry["expected_rules"], entry["expected_outcome"], entry["note"])
@@ -1425,7 +1426,7 @@ def evaluate_corpus(corpus_dir: str) -> dict:
     entries, the list of mismatches, and the poisoned-instruction entries as
     known gaps. Fixture content is never echoed. A perfect score is a claim
     about this synthetic corpus only, never about production efficacy.
-    Multi-file entries (corpus v12 only) list the workspace files the G37
+    Multi-file entries (corpus v12/v13) list the workspace files the G37
     cross-file correlation runs over, in manifest order; their
     precision/recall is reported under the "correlation" key and never
     touches the per-rule stats, because the correlation is not a rule.
