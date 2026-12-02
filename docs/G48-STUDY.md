@@ -136,7 +136,15 @@ unchanged. The rule stays candidate-only.
   segment (webhook-style URLs such as Telegram `bot<token>/…`); that
   class is now missed by design. A future milestone could recover
   it only with a host/shape allowlist, which is a new rule design,
-  not a narrowing of this one.
+  not a narrowing of this one. **Update (G53, 2 Dec 2026 — see
+  `docs/G53-STUDY.md`): four prototype allowlists were measured
+  (host, verb, shape, host+verb) over all 1,377 single-file
+  fixtures and the 42 benign fixtures; only the host+verb design
+  satisfies the condition on the documented sets, recovering exactly
+  one synthetic fixture (corpus n86) and no real Telegram detection
+  — the real Telegram form is missed on two independent grounds
+  (embedded segment; token format outside the six shapes) — so the
+  design is recorded in `docs/G53-STUDY.md` §4 and not shipped.**
 - A token in a query value after a second literal `?` still fires
   (branch 2 allows `?` after the first delimiter); a token in a
   fragment after a `?` also fires. Both are the same query/fragment

@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.48"
+VERSION = "0.1.49"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -1168,8 +1168,9 @@ def _correlate_scanned_files(observed, complete, correlate, schema, source_key):
     "extraction_file_index" for the G43 one). Indices in the returned
     correlations are manifest indices, not positions in `observed`: a
     file the scan could not read is excluded and the block says so
-    (`partial: True`, `files_correlated` listing only the correlated
-    indices), instead of silently correlating over a subset. A
+    (`partial: True`, `files_correlated` listing the manifest indices
+    whose bytes were correlated — the coverage, not only the indices
+    that produced a pair), instead of silently correlating over a subset. A
     correlation failure (for example more than MAX_CORRELATION_NAMES
     distinct names or roots) never fails the scan: the block reports
     `status: "not_correlated"` with the fixed reason code and empty

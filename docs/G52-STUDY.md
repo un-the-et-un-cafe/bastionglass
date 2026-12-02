@@ -147,8 +147,12 @@ G44/G47 recorded for the earlier narrownesses.
   the tool never makes, and forbidden by the observation-only
   boundary), or the operator's knowledge of what the value is.
 - A token as a non-final path segment still does not fire (the
-  pinned G48 recall cost, webhook-style path tokens) — unchanged,
-  and now queued as G53 (recovery study, Phase-2 design).
+  pinned G48 recall cost, webhook-style path tokens) — unchanged.
+  **Update (G53, 2 Dec 2026 — see `docs/G53-STUDY.md`): the
+  recovery study is complete; only the host+verb allowlist design
+  satisfies the condition on the documented sets, recovering one
+  synthetic fixture and no real Telegram detection, so the design
+  is recorded and not shipped; the cost stands.**
 - The G48 §6 residuals are otherwise unchanged.
 
 ## 7. Research grounding

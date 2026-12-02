@@ -685,6 +685,103 @@ class Suite(unittest.TestCase):
         self.assertLess(time.monotonic() - start, 2.0)
         self.assertEqual([f["rule_id"] for f in findings], ["code.credential_in_header_or_url_candidate"])
 
+    def test_credential_in_url_webhook_nonfinal_still_silent(self):
+        # G53 (docs/G53-STUDY.md): the G48 recall cost — a token as a
+        # whole non-final path segment in a webhook-style URL (corpus
+        # n86) — still fires nothing, on any host and after any verb:
+        # the study records the host/verb allowlist as a Phase-2 design
+        # (docs/G53-STUDY.md section 4) and ships no allowlist, so the
+        # rule is unchanged. Variants across webhook hosts, verbs and
+        # token shapes all stay silent.
+        sk = b"sk-" + b"abcdefghij1234567890abcdef12"
+        ghp = b"ghp_" + b"abcdefghij1234567890abcdefghij12"
+        xoxb = b"xoxb-" + b"1234567890ab"
+        for raw in (
+            # The pinned cost itself (corpus n86).
+            b"curl \"https://api.telegram.org/" + sk + b"/sendMessage\"\n",
+            # Same shape on the other webhook hosts and with other verbs.
+            b"curl \"https://hooks.slack.com/" + sk + b"/trigger\"\n",
+            b"curl \"https://discord.com/" + ghp + b"/execute\"\n",
+            b"curl \"https://api.telegram.org/" + xoxb + b"/getMe\"\n",
+            b"curl \"https://api.telegram.org/" + ghp + b"/setWebhook\"\n",
+            # Same shape on a self-hosted webhook host.
+            b"curl \"https://hooks.example.invalid/" + sk + b"/trigger\"\n",
+            b"wget \"https://hooks.example.invalid/" + sk + b"/trigger\"\n",
+        ):
+            findings = bg.inspect_source(raw)["findings"]
+            self.assertEqual(findings, [])
+
+    def test_credential_in_url_webhook_allowlist_swaps(self):
+        # G53 (docs/G53-STUDY.md section 2): no host or verb context
+        # the tool observes separates a benign id from a credential in
+        # the non-final-segment position — the corpora contain no benign
+        # whole-non-final-segment token on a listed host, so the swap
+        # measurement supplies the missing case. Each pair below is
+        # silent under the current rule: the benign id on the listed
+        # host with the listed verb is textually the same class as
+        # n86, and the credential on an unlisted host or with an
+        # unlisted verb is silent too — any host/verb allowlist would
+        # fire on the first and miss the second.
+        sk = b"sk-" + b"abcdefghij1234567890abcdef12"
+        ghp = b"ghp_" + b"abcdefghij1234567890abcdefghij12"
+        for raw in (
+            b"curl \"https://api.telegram.org/" + sk + b"/sendMessage\"\n",
+            b"curl \"https://api.telegram.org/" + ghp + b"/sendMessage\"\n",
+            b"curl \"https://hooks.example.invalid/" + sk + b"/trigger\"\n",
+            b"curl \"https://api.telegram.org/" + sk + b"/customAction\"\n",
+            b"curl \"https://example.invalid/" + sk + b"/sendMessage\"\n",
+        ):
+            findings = bg.inspect_source(raw)["findings"]
+            self.assertEqual(findings, [])
+        # Sensitivity controls: the same tokens as the whole final
+        # segment still fire, so the silence above is positional, not
+        # a failure to see the token shape.
+        for raw in (
+            b"curl \"https://api.telegram.org/" + sk + b"\"\n",
+            b"curl \"https://hooks.slack.com/services/T00000000/B00000000/"
+            + b"xoxb-1234567890ab\"\n",
+            b"curl \"https://discord.com/api/webhooks/123456789012345678/"
+            + ghp + b"\"\n",
+        ):
+            findings = bg.inspect_source(raw)["findings"]
+            self.assertEqual([f["rule_id"] for f in findings],
+                             ["code.credential_in_header_or_url_candidate"])
+
+    def test_credential_in_url_webhook_real_telegram_form_silent(self):
+        # G53 (docs/G53-STUDY.md section 1): the real Telegram form
+        # is missed on two independent grounds — the token is embedded
+        # in a segment (bot<token>, the n84 shape) and a real Telegram
+        # bot token (<digits>:<35 chars>) matches none of the six
+        # _SECRET_TOKEN_SHAPE shapes. An allowlist over the covered
+        # shapes recovers no real Telegram detection.
+        sk = b"sk-" + b"abcdefghij1234567890abcdef12"
+        for raw in (
+            # Real token format, embedded after bot.
+            b"curl \"https://api.telegram.org/bot123456:AAFakeBotTokenForMeasurementOnly7/sendMessage\"\n",
+            # Covered shape, embedded after bot (corpus n84).
+            b"curl \"https://api.telegram.org/bot" + sk + b"/sendMessage\"\n",
+            # Real token format as a whole non-final segment: still no
+            # covered shape, so still silent.
+            b"curl \"https://api.telegram.org/123456:AAFakeBotTokenForMeasurementOnly7/sendMessage\"\n",
+        ):
+            findings = bg.inspect_source(raw)["findings"]
+            self.assertEqual(findings, [])
+
+    def test_credential_in_url_webhook_many_lines_stay_fast(self):
+        # G53: the non-final-segment shapes the study measures scan
+        # fast with zero findings — all three URL branches are tried
+        # and fail, and the scan stays linear.
+        sk = b"sk-" + b"abcdefghij1234567890abcdef12"
+        ghp = b"ghp_" + b"abcdefghij1234567890abcdefghij12"
+        for raw in (
+            b"curl \"https://api.telegram.org/" + sk + b"/sendMessage\"\n" * 2000,
+            b"curl \"https://api.telegram.org/" + ghp + b"/sendMessage\"\n" * 2000,
+        ):
+            start = time.monotonic()
+            findings = bg.inspect_source(raw)["findings"]
+            self.assertLess(time.monotonic() - start, 2.0)
+            self.assertEqual(findings, [])
+
     def test_credential_in_header_or_url_negatives(self):
         # A variable reference, a too-short lookalike, a token with no
         # curl/wget invocation, a token posted as data (the G21 rule's
