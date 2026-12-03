@@ -251,7 +251,7 @@ three steps.
 
 ## 8. Tests
 
-`tests/test_bastionglass.py`, Suite class, eleven tests:
+`tests/test_bastionglass.py`, Suite class, fourteen tests:
 `test_cross_file_archive_extract_and_execute_detected` (positives: tar
 and unzip, stem roots and explicit `-C` directories, `chmod +x` and
 `sudo` execution, two-root pairs, one root extracted in two files,

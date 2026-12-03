@@ -8,6 +8,7 @@ import tempfile
 import time
 import unittest
 from unittest.mock import patch
+import weakref
 import zlib
 import bastionglass as bg
 
@@ -2902,6 +2903,12 @@ class AdapterEvents(unittest.TestCase):
         cases = [
             ("bad event_type", self.event(event_type="exfiltrated")),
             ("bad severity", self.event(severity="critical")),
+            ("array event type", self.event(event_type=[])),
+            ("object severity", self.event(severity={})),
+            ("non-ASCII fraction", self.event(observed_at="2026-11-30T02:00:00.١Z")),
+            ("non-UTC offset", self.event(observed_at="2026-11-30T02:00:00+01:00")),
+            ("too many path components", self.event(path="a/" * 12 + "f.py")),
+            ("path too long", self.event(path=("a" * 100 + "/") * 6 + "f.py")),
             ("impossible timestamp", self.event(observed_at="2026-13-30T02:00:00Z")),
             ("naive timestamp", self.event(observed_at="2026-11-30 02:00:00")),
             ("uppercase hash", self.event(content_sha256="A" * 64)),
@@ -2938,6 +2945,130 @@ class AdapterEvents(unittest.TestCase):
             # document, no per-event record survives the call.
             self.assertNotIn('"events":', json.dumps(first))
             self.assertNotIn('"raw":', json.dumps(first))
+
+    def workspace_events(self, source, names, finding_ids):
+        with tempfile.TemporaryDirectory(prefix="bastionglass-g67-") as tmp:
+            project = Path(tmp) / "project"
+            project.mkdir()
+            for name in names:
+                shutil.copyfile(source / name, project / name)
+            report = bg.scan(tmp, "project", names)
+        self.assertTrue(report["complete"])
+        events = [
+            self.event(path=name, content_sha256=item["sha256"], finding_id=finding,
+                       event_type="finding_reported" if finding else "file_observed",
+                       severity="review_required" if finding else "info")
+            for name, item, finding in zip(names, report["files"], finding_ids, strict=True)
+        ]
+        return report, events
+
+    def test_g67_benign_workspace_claims_do_not_join_scan(self):
+        source = Path(bg.__file__).parent / "fixtures" / "benign"
+        names = sorted(p.name for p in source.iterdir() if p.suffix in (".sh", ".py"))
+        rule = "code.split_download_and_execute_candidate"
+        report, events = self.workspace_events(source, names, [rule] * len(names))
+        self.assertEqual(len(names), 64)
+        clean = [event for item, event in zip(report["files"], events, strict=True)
+                 if not item["findings"]]
+        self.assertEqual(len(clean), 63)
+        before = json.dumps(report, sort_keys=True)
+        result = self.run_document(self.document(clean))
+        self.assertEqual(result["events_by_type"]["finding_reported"], 63)
+        self.assertEqual(result["events_by_severity"]["review_required"], 63)
+        self.assertEqual(result["finding_ids"], [rule])
+        self.assertEqual(self.run_document(self.document(events))["events_accepted"], 64)
+        self.assertEqual(report["candidate_findings"], 1)
+        self.assertEqual(json.dumps(report, sort_keys=True), before)
+        self.assertEqual(report["cross_file_correlations"]["correlations"], [])
+        self.assertEqual(report["cross_file_archive_correlations"]["correlations"], [])
+        self.assertNotIn("adapter_observations", report)
+
+    def test_g67_v20_label_replay(self):
+        corpus = Path(bg.__file__).parent / "corpus" / "v20"
+        labels = json.loads((corpus / "manifest.json").read_text())["entries"]
+        entries = [entry for entry in labels if entry["expected_outcome"] == "rules"
+                   and entry["category"] in ("positive", "negative")]
+        self.assertEqual(len(entries), 196)
+        self.assertEqual(sum(bool(entry["expected_rules"]) for entry in entries), 102)
+        claim = "study.source_candidate"
+        totals = {"info": 0, "review_required": 0, "unknown": 0}
+        for positive in (True, False):
+            names = [entry["file"] for entry in entries
+                     if bool(entry["expected_rules"]) == positive]
+            for start in range(0, len(names), 64):
+                batch = names[start:start + 64]
+                _, events = self.workspace_events(
+                    corpus / "fixtures", batch, [claim if positive else None] * len(batch))
+                result = self.run_document(self.document(events))
+                self.assertEqual(result["events_accepted"], len(batch))
+                self.assertEqual(result["events_by_severity"]["review_required"],
+                                 len(batch) if positive else 0)
+                self.assertEqual(result["events_by_severity"]["info"],
+                                 0 if positive else len(batch))
+                self.assertEqual(result["finding_ids"], [claim] if positive else [])
+                for severity in totals:
+                    totals[severity] += result["events_by_severity"][severity]
+        self.assertEqual(totals, {"info": 94, "review_required": 102, "unknown": 0})
+
+    def test_g67_document_and_event_caps(self):
+        events = [self.event(path="a.py", content_sha256=None, finding_id=None)] * 256
+        raw = json.dumps(self.document(events), separators=(",", ":")).encode()
+        self.assertLess(len(raw), 65536)
+        at_limit = bg.analyze_adapter_events(raw.ljust(65536, b" "))
+        self.assertEqual(at_limit["events_accepted"], 256)
+        self.assertEqual(at_limit["events_dropped_over_cap"], 0)
+        beyond = self.run_document(self.document(events + [self.event(token=None), 0]))
+        self.assertEqual(beyond["events_accepted"], 256)
+        self.assertEqual(beyond["events_dropped_over_cap"], 2)
+        self.assertEqual(beyond["events_rejected_forbidden_field"], 0)
+        for bad in (raw[:-1], raw.ljust(65537, b" ")):
+            with self.assertRaisesRegex(bg.BoundaryError, "^invalid_adapter_document$"):
+                bg.analyze_adapter_events(bad)
+        self.assertEqual(bg.analyze_adapter_events(raw)["events_accepted"], 256)
+
+    def test_g67_mixed_threshold_accounting(self):
+        forbidden = self.event(token="private-marker", finding_id="rejected")
+        before = self.event(finding_id="before")
+        after = self.event(finding_id="after")
+        for violations, status, ids, skipped in (
+            (3, "active", ["after", "before"], 0),
+            (4, "disabled_forbidden_fields", ["before"], 2),
+        ):
+            with self.subTest(violations=violations):
+                events = [before] + [forbidden] * violations + [after, forbidden]
+                if violations == 3:
+                    events.pop()
+                result = self.run_document(self.document(events))
+                self.assertEqual(result["adapter_status"], status)
+                self.assertEqual(result["events_accepted"], len(ids))
+                self.assertEqual(result["events_rejected_forbidden_field"], violations)
+                self.assertEqual(result["events_not_processed_after_disable"], skipped)
+                self.assertEqual(result["finding_ids"], ids)
+                for marker in ("private-marker", '"token"', '"rejected"'):
+                    self.assertNotIn(marker, json.dumps(result))
+
+    def test_g67_decoded_objects_released_after_summary(self):
+        class TrackedObject(dict):
+            pass
+
+        decoded = []
+
+        def track(pairs):
+            value = TrackedObject(original_hook(pairs))
+            decoded.append(weakref.ref(value))
+            return value
+
+        original_hook = bg._no_duplicates
+        with (
+            patch.object(bg, "_no_duplicates", new=track),
+            patch("os.open", side_effect=AssertionError("unexpected file access")),
+            patch("builtins.open", side_effect=AssertionError("unexpected file access")),
+        ):
+            result = self.run_document(self.document([self.event()]))
+        self.assertEqual(len(decoded), 2)
+        self.assertTrue(all(ref() is None for ref in decoded))
+        self.assertEqual(result["finding_ids"], ["F-1"])
+        self.assertFalse(result["retained_after_report"])
 
 
 class Corpus(unittest.TestCase):

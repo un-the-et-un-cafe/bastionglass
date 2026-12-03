@@ -1,7 +1,9 @@
 # Phase-2 adapter interface design (document only)
 
-Status: design, 2026-11-28 (G7). **No adapter code ships in v0.1.5 and no
-telemetry is connected.** This document authorises nothing: each adapter
+Status: design (G7, 28 Nov 2026), reviewed in G67 (3 Dec 2026).
+**The synthetic harness stays unwired. No live adapter ships and no
+telemetry is connected.** See [the G67 review](G67-DESIGN.md) for the
+proposed placement and outstanding adoption gate. This document authorises nothing: each adapter
 needs its own threat-model delta review, its own tests against the gates in
 §10, and explicit owner sign-off before it ships, per the ROADMAP Phase-2
 gate and the extension rules in [CONTRACTS.md](CONTRACTS.md) ("Each new data

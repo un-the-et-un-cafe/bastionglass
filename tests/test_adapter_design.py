@@ -43,10 +43,10 @@ class AdapterDesignTests(unittest.TestCase):
     def setUp(self):
         self.text = DESIGN.read_text(encoding="utf-8")
 
-    def test_design_document_exists_and_is_document_only(self):
+    def test_design_document_records_unwired_verdict(self):
         self.assertTrue(DESIGN.is_file())
-        self.assertIn("No adapter code ships in v0.1.5", self.text)
-        self.assertIn("telemetry is connected", self.text)
+        self.assertIn("The synthetic harness stays unwired.", self.text)
+        self.assertIn("no telemetry is connected", " ".join(self.text.split()))
 
     def test_required_phase2_gate_sections_present(self):
         for section in REQUIRED_SECTIONS:
@@ -72,7 +72,7 @@ class AdapterDesignTests(unittest.TestCase):
 
     def test_version_matches_milestone_tag(self):
         # Jakob's standing tag rule: the in-code VERSION follows the tag.
-        self.assertEqual(bg.VERSION, "0.1.62")
+        self.assertEqual(bg.VERSION, "0.1.63")
 
 
 if __name__ == "__main__":

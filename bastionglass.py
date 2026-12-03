@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.62"
+VERSION = "0.1.63"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -676,7 +676,7 @@ ADAPTER_FORBIDDEN_EVENT_KEYS = {
     "payload", "headers", "ip", "hostname", "ip_address",
 }
 ADAPTER_IDENTITY_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}@[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
-ADAPTER_TIMESTAMP_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)")
+ADAPTER_TIMESTAMP_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)", re.ASCII)
 
 
 def _snapshot_freshness(evidence_checked_on: object, today=None) -> str:
@@ -1330,7 +1330,7 @@ def analyze_adapter_events(raw: bytes) -> dict:
     event carrying a forbidden field. The summary carries aggregates only
     (counts, finding ids, severities) — no event content, path or timestamp
     is retained or emitted. Events past the 256 cap are counted as dropped,
-    never read, so a forbidden field in a dropped event is not counted as a
+    never validated, so a forbidden field in a dropped event is not counted as a
     rejection. Past the forbidden-field threshold (3 events) the adapter is
     disabled for the remainder of the run and later events are counted as
     not processed, never trusted. A malformed, oversized or over-deep
@@ -1382,7 +1382,9 @@ def analyze_adapter_events(raw: bytes) -> dict:
         _validate_adapter_timestamp(event["observed_at"])
         if event["adapter"] != adapter:
             reject("invalid_adapter_document")
-        if event["event_type"] not in ADAPTER_EVENT_TYPES or event["severity"] not in ADAPTER_SEVERITIES:
+        event_type, severity = event["event_type"], event["severity"]
+        if (not isinstance(event_type, str) or event_type not in ADAPTER_EVENT_TYPES
+                or not isinstance(severity, str) or severity not in ADAPTER_SEVERITIES):
             reject("invalid_adapter_document")
         try:
             relative_parts(event["path"])
@@ -1407,8 +1409,8 @@ def analyze_adapter_events(raw: bytes) -> dict:
             reject("invalid_adapter_document")
         accepted += 1
         total_count += count
-        by_type[event["event_type"]] += 1
-        by_severity[event["severity"]] += 1
+        by_type[event_type] += 1
+        by_severity[severity] += 1
         if finding_id is not None:
             finding_ids.add(finding_id)
     return {
