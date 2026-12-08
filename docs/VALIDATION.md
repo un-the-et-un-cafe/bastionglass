@@ -2,6 +2,13 @@
 
 Candidate date: 2026-10-30. This file records reproducible local checks, not certification.
 
+## Bounded archive-extraction wrapper review (G68) — 2026-12-08
+
+- The measured literal command-position `time` and plain `xargs` candidates were exercised at G41 and G43. Both tar/unzip positives, echo/list controls, same-file order, split-file orders and same-root suppression behaved as expected. Both candidates also matched a quoted semicolon operand, so neither was adopted.
+- The 64 checked-in benign fixtures were reviewed; the test-only candidate produced zero archive findings across 60 shell fixtures. There are no independently collected installer scripts in the repository.
+- Re-evaluated corpora v1–v20 with the shipped matcher. Exact mismatches remain v1 none; v2–v4 n11; v5 n11/n25; v6 n11/n29; v7 n29/n35; v8 n35/n40; v9 n40; v10–v11 none; v12–v16 n64; v17 n64+n87–n96; v18–v19 n87–n96; v20 n87–n96+n127–n129+p115–p116.
+- Full discovery passed all 372 tests with `python3 -m unittest discover -s tests`. The advisory re-walk found SQLite 3.55.0 and 3.53.7 upstream releases, which fire G33’s refresh trigger; the snapshot was not refreshed in G68. These results measure the shipped matcher and the study probes; no wrapper implementation was qualified. See the [G68 study](G68-STUDY.md).
+
 ## Benign regression fixture expansion, Phase 10 (G64) — 2026-12-02
 
 - Before writing fixture tests, scanned all six candidates individually with `scan()`. Each scan observed the complete input and returned zero findings and zero pairs in both correlation blocks. All six candidates joined the set.

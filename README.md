@@ -8,7 +8,7 @@ The intended platform includes malware detection, endpoint detection and respons
 
 Independent security assessment and, where appropriate, external certification are goals; neither is currently held. No assessment, certification or future feature can prove a workspace safe or guarantee freedom from present or future vulnerabilities.
 
-## What works in v0.1.63
+## What works in v0.1.64
 
 - Explicit workspace, project and file manifest. No recursive discovery of a home directory, credentials, Git history or unrelated projects.
 - Component-by-component directory opens with `O_NOFOLLOW`; regular single-link files only. Symlinks, hardlinks, special files and dot paths are rejected.
@@ -18,12 +18,15 @@ Independent security assessment and, where appropriate, external certification a
 - Strict **synthetic-only** traffic-event analysis. It rejects payload, URL, hostname, IP, cookie and credential fields instead of attempting unreliable redaction.
 - No application network calls, subprocess execution, package installation, privilege changes, file modification, self-update or external reporting.
 
-The 64-script benign regression set exercises the real scan path. The expected
+The 64-file benign regression set exercises the real scan path. The expected
 result is one finding on b04 and zero cross-file download and archive
 correlations. See the [fixture inventory](fixtures/benign/README.md).
 
 The [Phase-2 adapter review](docs/G67-DESIGN.md) records the proposed report
-contract and adoption gate. The synthetic adapter harness stays unwired.
+contract and adoption gate. The synthetic adapter harness stays unwired. The
+[G68 archive wrapper review](docs/G68-STUDY.md) measured literal `time` and
+plain `xargs` forms and did not adopt them because quoted separators remain
+ambiguous to the matcher.
 
 ## Target capabilities
 

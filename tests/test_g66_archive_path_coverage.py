@@ -1,4 +1,5 @@
 import re
+import time
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -181,3 +182,72 @@ class G66ArchivePathCoverage(unittest.TestCase):
                         self.check_case(source, target, False)
                         with patch.object(bg, "_ARCHIVE_COMMAND_RE", wrapped):
                             self.check_case(source, target, candidate_fires)
+
+    def test_g68_wrapper_gate_quotes_and_two_sites(self):
+        # G68 evaluates the narrow wrapper candidate without changing
+        # the shipped matcher. Direct commands and benign controls
+        # separate, but the inherited separator regex sees a quoted
+        # semicolon as shell syntax. This blocks adoption for both forms.
+        command = bg._ARCHIVE_COMMAND_RE.pattern
+        wrapped = re.compile(command.replace(
+            "(?P<cmd>", r"(?:(?:time|xargs)[ \t]+)?(?P<cmd>",
+        ))
+        for extraction, listing in zip(
+                EXTRACTIONS,
+                ("tar -tf tool-1.2.3.tar.gz", "unzip -l tool-1.2.3.zip")):
+            for wrapper in ("time", "xargs"):
+                with self.subTest(wrapper=wrapper, extraction=extraction):
+                    self.check_case(f"{wrapper} {extraction}", f"sh {TARGET}", False)
+                    self.check_case(f"echo {wrapper} {extraction}", f"sh {TARGET}", False)
+                    self.check_case(f"{wrapper} {listing}", f"sh {TARGET}", False)
+                    # observe() checks same-file ordering and split-file
+                    # suppression independently in both manifest orders.
+                    quoted = f"printf '%s\\n' 'example; {wrapper} {extraction}'"
+                    quoted_text = f"printf '%s\\n' '{wrapper} {extraction}'"
+                    quoted_filename = f'{wrapper} tar -xzf "tool release.tar.gz"'
+                    with patch.object(bg, "_ARCHIVE_COMMAND_RE", wrapped):
+                        self.check_case(f"{wrapper} {extraction}", f"sh {TARGET}", True)
+                        self.check_case(f"echo {wrapper} {extraction}", f"sh {TARGET}", False)
+                        self.check_case(f"{wrapper} {listing}", f"sh {TARGET}", False)
+                        self.check_case(quoted_text, f"sh {TARGET}", False)
+                        self.check_case(quoted, f"sh {TARGET}", True)
+                        # The shared option parser splits quoted operands
+                        # on whitespace; the candidate therefore derives
+                        # `tool` from this filename and falsely accepts it.
+                        self.check_case(quoted_filename, "sh tool/install.sh", True)
+                        # G43's existing same-root suppression remains
+                        # independently pinned when the extracting side
+                        # uses the candidate wrapper.
+                        paired = [
+                            f"{wrapper} {extraction}\n".encode(),
+                            f"{wrapper} {extraction}\nsh {TARGET}\n".encode(),
+                        ]
+                        self.assertEqual(
+                            bg.correlate_cross_file_archive_extract_execute(paired)["correlations"],
+                            [],
+                        )
+
+    def test_g68_wrapper_candidate_preserves_input_bounds(self):
+        # The study candidate only changes the command-position prefix;
+        # it inherits the existing UTF-8 and 256 KiB source boundary.
+        command = bg._ARCHIVE_COMMAND_RE.pattern
+        wrapped = re.compile(command.replace(
+            "(?P<cmd>", r"(?:(?:time|xargs)[ \t]+)?(?P<cmd>",
+        ))
+        with patch.object(bg, "_ARCHIVE_COMMAND_RE", wrapped):
+            raw = ("time tar -xzf tool-1.2.3.tar.gz\n"
+                   "sh tool-1.2.3/install.sh\n").encode()
+            self.assertEqual(
+                [f["rule_id"] for f in bg.inspect_source(raw)["findings"]],
+                [RULE],
+            )
+            many = (b"time tar -xzf tool-1.2.3.tar.gz\n" * 2000
+                    + b"sh tool-1.2.3/install.sh\n")
+            started = time.monotonic()
+            findings = bg.inspect_source(many)["findings"]
+            self.assertLess(time.monotonic() - started, 2.0)
+            self.assertEqual([f["rule_id"] for f in findings], [RULE])
+            with self.assertRaisesRegex(bg.BoundaryError, "^file_limit$"):
+                bg.inspect_source(b"a" * (bg.MAX_FILE_BYTES + 1))
+            with self.assertRaisesRegex(bg.BoundaryError, "^unsupported_encoding$"):
+                bg.inspect_source(b"\xff")

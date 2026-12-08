@@ -78,7 +78,7 @@ negative, partial, exit-code and whole-benign-workspace coverage.
 
 ## 6. False-positive cost
 
-- The 64-script benign workspace went through `scan()`. It returned one
+- The 64-file benign workspace went through `scan()`. It returned one
   documented candidate on b04, 63 clean files and zero download or archive
   pairs. Injecting one synthetic review claim per clean file with the same
   identifier as b04 produced 63 accepted review events and one distinct ID.
