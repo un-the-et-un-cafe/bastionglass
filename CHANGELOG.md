@@ -547,3 +547,11 @@ Initial bounded source observation suite, explicit path and resource boundaries,
 - Distinguish current prototype limits from intended comprehensive defense capabilities.
 - Add phased detection, enforcement, network visibility and response roadmap with privacy, permission and measurable validation gates.
 - No executable changes or newly enabled capabilities.
+
+
+## v0.1.65 — G33 advisory refresh (8 Dec 2026)
+
+- Refreshed Python, Expat, OpenSSL and SQLite evidence dates to 2026-12-08. No new Python 3.12.x release/advisory or OpenSSL 3.5 advisory was found.
+- Confirmed SQLite 3.55.0 (7 Dec) and 3.53.7 (4 Dec) on the vendor chronology. Kept the October library issue boundary at 3.54.0; 3.55.0 does not state that it replaces that fixed-version boundary. The CLI .recover note records 3.55.0's `.safe` generated output, while its fixed shell version remains unverified.
+- Expat CVE-2026-137992 is now merged in upstream PR #1537 (30 Nov), assigned to 2.12.0, but no release carrying it is verified; the observation retains the 2.11.0 boundary and explicitly keeps the watch open.
+- No code-rule behavior changed. Full suite: 372 tests. Frozen corpus v1–v20 reproduced the exact documented mismatch sets. Observation-only framing and unknown vendor backports are retained.

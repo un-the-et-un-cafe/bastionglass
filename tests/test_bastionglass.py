@@ -2352,7 +2352,7 @@ class Suite(unittest.TestCase):
     def test_runtime_observation_labels_backports_and_coverage_unknown(self):
         observation = bg.runtime_observation()
         self.assertRegex(observation["python"], r"^\d+\.\d+\.\d+$")
-        expected_evidence = {"python": "2026-11-27", "expat": "2026-12-02", "openssl": "2026-12-01", "sqlite": "2026-11-28"}
+        expected_evidence = {"python": "2026-12-08", "expat": "2026-12-08", "openssl": "2026-12-08", "sqlite": "2026-12-08"}
         for advisory in observation["advisories"]:
             self.assertEqual(advisory["vendor_backports"], "unknown")
             self.assertTrue(advisory["not_a_comprehensive_vulnerability_assessment"])
@@ -2371,13 +2371,13 @@ class Suite(unittest.TestCase):
         observation = bg.runtime_observation()
         for advisory in observation["advisories"]:
             if advisory["component"] == "sqlite":
-                self.assertEqual(advisory["evidence_checked_on"], "2026-11-28")
+                self.assertEqual(advisory["evidence_checked_on"], "2026-12-08")
             elif advisory["component"] == "openssl":
-                self.assertEqual(advisory["evidence_checked_on"], "2026-12-01")
+                self.assertEqual(advisory["evidence_checked_on"], "2026-12-08")
             elif advisory["component"] == "expat":
-                self.assertEqual(advisory["evidence_checked_on"], "2026-12-02")
+                self.assertEqual(advisory["evidence_checked_on"], "2026-12-08")
             else:
-                self.assertEqual(advisory["evidence_checked_on"], "2026-11-27")
+                self.assertEqual(advisory["evidence_checked_on"], "2026-12-08")
         self.assertEqual(bg._snapshot_freshness("2026-11-27", today=date(2026, 11, 27)), "advisory_snapshot_current")
         self.assertEqual(bg._snapshot_freshness("2026-11-27", today=date(2027, 1, 11)), "advisory_snapshot_current")
         self.assertEqual(bg._snapshot_freshness("2026-11-27", today=date(2027, 1, 12)), "advisory_snapshot_stale")
@@ -2403,7 +2403,7 @@ class Suite(unittest.TestCase):
                 self.assertEqual(result["observed_version"], ".".join(map(str, version)))
                 self.assertEqual(result["upstream_fixed_version"], "2.11.0")
                 self.assertEqual(result["covered_series"], "2")
-                self.assertEqual(result["source"], "https://seclists.org/oss-sec/2026/q4/840")
+                self.assertEqual(result["source"], "https://github.com/libexpat/libexpat/releases/latest")
         # The runtime observation carries the same boundary for the linked library.
         with patch.object(bg.expat, "version_info", (2, 10, 0)):
             observation = bg.runtime_observation()
@@ -2414,13 +2414,15 @@ class Suite(unittest.TestCase):
     def test_g20_expat_advisory_set(self):
         result = bg.expat_advisory_observation((2, 11, 0))
         self.assertEqual(result["status"], "no_older_version_flag_for_this_rule")
-        self.assertEqual(result["source"], "https://seclists.org/oss-sec/2026/q4/840")
-        self.assertEqual(result["evidence_checked_on"], "2026-12-02")
+        self.assertEqual(result["source"], "https://github.com/libexpat/libexpat/releases/latest")
+        self.assertEqual(result["evidence_checked_on"], "2026-12-08")
         self.assertEqual(result["observation_source"], "python_expat_linked_library")
         self.assertEqual(result["upstream_fixed_version"], "2.11.0")
         self.assertEqual(result["upstream_fixed_version_status"], "released 2026-11-23")
-        for cve in ("CVE-2026-124317", "CVE-2026-128241", "CVE-2026-134703"):
+        for cve in ("CVE-2026-124317", "CVE-2026-128241", "CVE-2026-134703", "CVE-2026-137992"):
             self.assertIn(cve, result["advisory_id"])
+        self.assertIn("no released fixed version verified", result["unresolved_advisory_note"])
+        self.assertEqual(result["unresolved_advisory_source"], "https://github.com/libexpat/libexpat/pull/1537")
         # The 2.10.0 CVE set is superseded, not carried forward.
         for cve in ("CVE-2026-113351", "CVE-2026-115506", "CVE-2026-117610", "CVE-2026-118370"):
             self.assertNotIn(cve, result["advisory_id"])
@@ -2447,10 +2449,10 @@ class Suite(unittest.TestCase):
     def test_g20_expat_evidence_date_and_freshness_window(self):
         from datetime import date
         result = bg.expat_advisory_observation((2, 10, 0))
-        self.assertEqual(result["evidence_checked_on"], "2026-12-02")
+        self.assertEqual(result["evidence_checked_on"], "2026-12-08")
         self.assertEqual(result["snapshot_freshness"], "advisory_snapshot_current")
-        self.assertEqual(bg._snapshot_freshness("2026-12-02", today=date(2027, 1, 16)), "advisory_snapshot_current")
-        self.assertEqual(bg._snapshot_freshness("2026-12-02", today=date(2027, 1, 17)), "advisory_snapshot_stale")
+        self.assertEqual(bg._snapshot_freshness("2026-12-08", today=date(2027, 1, 22)), "advisory_snapshot_current")
+        self.assertEqual(bg._snapshot_freshness("2026-12-08", today=date(2027, 1, 23)), "advisory_snapshot_stale")
 
     def test_g20_expat_runtime_uses_linked_library(self):
         with patch.object(bg.expat, "version_info", (2, 10, 0)):
@@ -2477,7 +2479,7 @@ class Suite(unittest.TestCase):
         result = bg.openssl_advisory_observation("OpenSSL 3.5.10")
         self.assertEqual(result["status"], "no_older_version_flag_for_this_rule")
         self.assertEqual(result["source"], "https://openssl-library.org/news/secadv/20261201.txt")
-        self.assertEqual(result["evidence_checked_on"], "2026-12-01")
+        self.assertEqual(result["evidence_checked_on"], "2026-12-08")
         self.assertEqual(result["upstream_fixed_version_status"], "released 2026-12-01")
         # Thirteen Low issues for the 3.5 series, across the four advisories:
         # 10 Nov (5), 17 Nov (3), 24 Nov (4), 1 Dec (1 AES-SIV).
@@ -2499,10 +2501,10 @@ class Suite(unittest.TestCase):
     def test_g12_openssl_evidence_date_and_freshness_window(self):
         from datetime import date
         result = bg.openssl_advisory_observation("OpenSSL 3.5.9")
-        self.assertEqual(result["evidence_checked_on"], "2026-12-01")
+        self.assertEqual(result["evidence_checked_on"], "2026-12-08")
         self.assertEqual(result["snapshot_freshness"], "advisory_snapshot_current")
-        self.assertEqual(bg._snapshot_freshness("2026-12-01", today=date(2027, 1, 15)), "advisory_snapshot_current")
-        self.assertEqual(bg._snapshot_freshness("2026-12-01", today=date(2027, 1, 16)), "advisory_snapshot_stale")
+        self.assertEqual(bg._snapshot_freshness("2026-12-08", today=date(2027, 1, 22)), "advisory_snapshot_current")
+        self.assertEqual(bg._snapshot_freshness("2026-12-08", today=date(2027, 1, 23)), "advisory_snapshot_stale")
 
     def test_runtime_advisories_carry_snapshot_freshness(self):
         observation = bg.runtime_observation()
@@ -2599,8 +2601,9 @@ class Suite(unittest.TestCase):
     def test_g6_sqlite_advisory_set(self):
         result = bg.sqlite_advisory_observation((3, 54, 0))
         self.assertEqual(result["status"], "no_older_version_flag_for_this_rule")
-        self.assertEqual(result["source"], "https://lwn.net/Articles/1109389/")
-        self.assertEqual(result["evidence_checked_on"], "2026-11-28")
+        self.assertEqual(result["source"], "https://sqlite.org/cves.html")
+        self.assertEqual(result["release_source"], "https://sqlite.org/changes.html")
+        self.assertEqual(result["evidence_checked_on"], "2026-12-08")
         self.assertEqual(result["observation_source"], "python_sqlite3_linked_library")
         for cve in ("CVE-2026-119371", "CVE-2026-119372", "CVE-2026-119373", "CVE-2026-119374",
                     "CVE-2026-119375", "CVE-2026-119376", "CVE-2026-119377", "CVE-2026-119378",
@@ -2611,6 +2614,8 @@ class Suite(unittest.TestCase):
         self.assertNotIn("CVE-2026-119586", result["advisory_id"])
         self.assertIn("CVE-2026-119586", result["cli_shell_note"])
         self.assertIn("through 3.54.1", result["cli_shell_note"])
+        self.assertIn("3.55.0", result["cli_shell_note"])
+        self.assertIn("not stated a fixed shell version", result["cli_shell_note"])
         self.assertEqual(result["vendor_backports"], "unknown")
         self.assertEqual(result["application_exposure"], "unknown")
 

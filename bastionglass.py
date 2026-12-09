@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.64"
+VERSION = "0.1.65"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -1081,7 +1081,7 @@ def openssl_advisory_observation(version_text: object) -> dict:
         "observed_version": ".".join(map(str, version)) if version else "unknown",
         "advisory_id": "CVE-2026-88822, CVE-2026-88823, CVE-2026-95691, CVE-2026-95692, CVE-2026-107496, CVE-2026-35190, CVE-2026-107493, CVE-2026-124709, CVE-2026-84786, CVE-2026-107494, CVE-2026-121482, CVE-2026-84785, CVE-2026-120666", "status": status,
         "source": "https://openssl-library.org/news/secadv/20261201.txt",
-        "evidence_checked_on": "2026-12-01", "snapshot_freshness": _snapshot_freshness("2026-12-01"), "covered_series": "3.5",
+        "evidence_checked_on": "2026-12-08", "snapshot_freshness": _snapshot_freshness("2026-12-08"), "covered_series": "3.5",
         "upstream_fixed_version": "3.5.10", "upstream_fixed_version_status": "released 2026-12-01", "vendor_backports": "unknown",
         "application_exposure": "unknown", "not_a_comprehensive_vulnerability_assessment": True,
     }
@@ -1113,10 +1113,12 @@ def expat_advisory_observation(version_info: object) -> dict:
     return {
         "component": "expat", "observation_source": "python_expat_linked_library",
         "observed_version": ".".join(map(str, version)) if version else "unknown",
-        "advisory_id": "CVE-2026-124317, CVE-2026-128241, CVE-2026-134703", "status": status,
-        "source": "https://seclists.org/oss-sec/2026/q4/840",
-        "evidence_checked_on": "2026-12-02", "snapshot_freshness": _snapshot_freshness("2026-12-02"), "covered_series": "2",
+        "advisory_id": "CVE-2026-124317, CVE-2026-128241, CVE-2026-134703, CVE-2026-137992", "status": status,
+        "source": "https://github.com/libexpat/libexpat/releases/latest",
+        "evidence_checked_on": "2026-12-08", "snapshot_freshness": _snapshot_freshness("2026-12-08"), "covered_series": "2",
         "upstream_fixed_version": "2.11.0", "upstream_fixed_version_status": "released 2026-11-23",
+        "unresolved_advisory_note": "CVE-2026-137992 (CVSS 4.0 8.7; affects libexpat through 2.11.0): fix merged in PR #1537 on 2026-11-30 and assigned to 2.12.0; no released fixed version verified as of 2026-12-08, so the 2.11.0 boundary is unchanged",
+        "unresolved_advisory_source": "https://github.com/libexpat/libexpat/pull/1537",
         "cli_tool_note": "CVE-2026-128241 affects the xmlwf CLI tool -d <directory> mode, not the linked library; this library observation does not assess xmlwf",
         "vendor_backports": "unknown",
         "application_exposure": "unknown", "not_a_comprehensive_vulnerability_assessment": True,
@@ -1134,8 +1136,10 @@ def sqlite_advisory_observation(version_info: object) -> dict:
     library version linked into Python's sqlite3 module — it never opens a
     database. CVE-2026-119586 is a CLI-shell `.recover` command injection, not
     a library issue, so it is recorded separately and is not cleared by the
-    3.54.0 library boundary: the shell is affected through 3.54.1 and its
-    upstream shell fix version was unverified on the evidence date. This is a
+    3.54.0 library boundary: the shell is affected through 3.54.1. SQLite
+    3.55.0 (7 Dec) makes generated .recover output begin with .safe, but the
+    vendor CVE page still describes --safe as the condition and does not name
+    a fixed shell version; no fixed version is claimed here. This is a
     version review, not an exposure/backport verdict.
     """
     version = None
@@ -1150,10 +1154,11 @@ def sqlite_advisory_observation(version_info: object) -> dict:
         "component": "sqlite", "observation_source": "python_sqlite3_linked_library",
         "observed_version": ".".join(map(str, version)) if version else "unknown",
         "advisory_id": "CVE-2026-119371, CVE-2026-119372, CVE-2026-119373, CVE-2026-119374, CVE-2026-119375, CVE-2026-119376, CVE-2026-119377, CVE-2026-119378, CVE-2026-119379, CVE-2026-119591", "status": status,
-        "source": "https://lwn.net/Articles/1109389/",
-        "evidence_checked_on": "2026-11-28", "snapshot_freshness": _snapshot_freshness("2026-11-28"), "covered_series": "3",
+        "source": "https://sqlite.org/cves.html",
+        "release_source": "https://sqlite.org/changes.html",
+        "evidence_checked_on": "2026-12-08", "snapshot_freshness": _snapshot_freshness("2026-12-08"), "covered_series": "3",
         "upstream_fixed_version": "3.54.0",
-        "cli_shell_note": "CVE-2026-119586 affects the sqlite3 CLI shell .recover command through 3.54.1; this library observation does not assess the shell and its upstream shell fix version was unverified on the evidence date",
+        "cli_shell_note": "CVE-2026-119586 affects the sqlite3 CLI shell .recover command through 3.54.1; SQLite 3.55.0 makes generated .recover output begin with .safe, but upstream has not stated a fixed shell version and its CVE page still conditions safety on --safe; this library observation does not assess the shell",
         "vendor_backports": "unknown",
         "application_exposure": "unknown", "not_a_comprehensive_vulnerability_assessment": True,
     }
@@ -1169,7 +1174,7 @@ def runtime_observation() -> dict:
         python_status = "patch_status_review_required"
     else:
         python_status = "no_older_version_flag_for_this_rule"
-    advisories.append({"component": "python", "status": python_status, "source": "https://www.python.org/downloads/release/python-31216/", "evidence_checked_on": "2026-11-27", "snapshot_freshness": _snapshot_freshness("2026-11-27"), "vendor_backports": "unknown", "not_a_comprehensive_vulnerability_assessment": True})
+    advisories.append({"component": "python", "status": python_status, "source": "https://www.python.org/doc/versions/", "evidence_checked_on": "2026-12-08", "snapshot_freshness": _snapshot_freshness("2026-12-08"), "vendor_backports": "unknown", "not_a_comprehensive_vulnerability_assessment": True})
     advisories.append(expat_advisory_observation(expat_version))
     openssl = openssl_advisory_observation(getattr(ssl, "OPENSSL_VERSION", None))
     advisories.append(openssl)
