@@ -100,6 +100,7 @@ Status key: ✅ done · 🔨 in progress · ⏳ planned
 - ✅ **G79 — Phase 1 observation, rejected cross-file target costs** (30 Dec 2026, v0.1.74). [Study](G79-STUDY.md) measured 262,144 distinct targets retained per rule on rejected inputs. Both now stop before inserting target 4,097 after validation. Five tests cover retention, error precedence and independent partial reports.
 - ✅ **G80 — Phase 1 observation, compiled execution pattern retention** (30 Dec 2026, v0.1.75). [Study](G80-STUDY.md) measured 512 G37 and 511 G43 patterns retained in separate CPython runs. Four tests cover reuse, eviction and rejection. Cache behavior unchanged after privacy and recompilation review.
 - ✅ **G81 — Phase 1 observation, same-file retention on rejected unions** (30 Dec 2026, v0.1.76). [Study](G81-STUDY.md) found all 6,144 local targets still represented after union rejection in separate G25/G29/G41 scans. Partial scans preserved local findings and independent pairs. No cache or rule change.
-- ⏳ **G82 — Phase 1 observation, duplicate same-file commands** (no owner dependency). Measure G25/G29/G41 command lists and temporary retention before target deduplication at file and scan byte limits. Check match counts and offsets.
+- ✅ **G82 — Phase 1 observation, duplicate same-file commands** (30 Dec 2026, v0.1.77). [Study](G82-STUDY.md) measured up to 29,127 commands for one target per file across the tested shapes. Four tests cover retention, offsets, counts, suppression and byte limits. Matchers unchanged.
+- ⏳ **G83 — Phase 1 observation, archive root storage** (no owner dependency). Compare compact G41 root storage with per-command sets at file and scan limits. Check root selection, repeated matches, offsets and validation order.
 
 Last updated: 30 Dec 2026.

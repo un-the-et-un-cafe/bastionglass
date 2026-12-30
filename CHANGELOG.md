@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.77 — G82 duplicate same-file commands (30 Dec 2026)
+
+- The [study](docs/G82-STUDY.md) measures G25, G29 and G41 command lists before target deduplication at the file and scan byte limits. Four tests check retention, repeated match offsets, capped counts, suppression and validation order. Scan behavior is unchanged.
+
 ## v0.1.76 — G81 same-file retention on rejected unions (30 Dec 2026)
 
 - The [study](docs/G81-STUDY.md) measures cached G25, G29 and G41 targets after G37 or G43 rejects a union. Two tests check retention, partial findings and independent correlation results. Scan behavior is unchanged.
