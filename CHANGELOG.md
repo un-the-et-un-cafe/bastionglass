@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.67 — G70 OpenSSL 3.5 advisory review (30 Dec 2026)
+
+- Added a dated pending advisory record for six Low issues from 22 and 29 Dec. OpenSSL schedules fixes for 26 Jan 2027. Release of 3.5.11 remains unverified. The released 3.5.10 comparison, snapshot expiry and CLI exit policy remain unchanged.
+
 ## v0.1.66 — G69 Phase-2 adapter gate (30 Dec 2026)
 
 - Gate **NOT PASSED**. The [scorecard](docs/G69-STUDY.md) records the missing candidate and evidence. No adapter, telemetry, CLI or scan integration was added.

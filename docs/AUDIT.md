@@ -68,3 +68,7 @@ Tests are in `tests/test_bastionglass.py`. The `test_g65_*` cases are in
 ## Publication checklist
 
 Publish only the reviewed source, synthetic fixtures, tests, documentation and license. Keep runtime observations and local reports private. Check staged files, all committed history and generated archives for accidental data. A clean heuristic secret scan cannot prove that all sensitive data was excluded; manual file review remains necessary.
+
+## G70 OpenSSL review
+
+In `tests/test_bastionglass.py`, `test_g70_openssl_announced_fixes_separate_from_released` pins scope, dates and unknown backports. `test_g70_openssl_unknown_inputs_preserve_only_static_watch` covers malformed and oversized input. `test_openssl_review_flag_affects_cli_exit_without_vulnerability_verdict` checks scan placement and exits. Compare against the [dated sources](MAINTENANCE.md#g70-rotating-audit-and-research).

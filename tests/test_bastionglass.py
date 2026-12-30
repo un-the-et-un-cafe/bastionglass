@@ -2475,6 +2475,37 @@ class Suite(unittest.TestCase):
                 self.assertEqual(code, expected)
                 self.assertEqual(json.loads(output.getvalue())["security_verdict"], "not_provided")
 
+    def test_g70_openssl_announced_fixes_separate_from_released(self):
+        for version in ("3.5.9", "3.5.10", "3.5.11", "3.5.12", "3.6.0"):
+            result = bg.openssl_advisory_observation("OpenSSL " + version)
+            watch = result["pending_advisory"]
+            self.assertEqual(watch["release_status"], "announced_release_unverified")
+            self.assertEqual(watch["announced_fixed_version"], "3.5.11")
+            self.assertEqual(watch["scheduled_for"], "2027-01-26")
+            self.assertEqual(watch["checked_on"], "2026-12-30")
+            self.assertEqual(watch["severity"], "Low")
+            self.assertIn("3.5.10 does not address", watch["note"])
+            self.assertEqual(result["vendor_backports"], "unknown")
+            self.assertEqual(result["application_exposure"], "unknown")
+            self.assertEqual(result["upstream_fixed_version"], "3.5.10")
+            self.assertEqual(result["upstream_fixed_version_status"], "released 2026-12-01")
+            for day, ids in (("22", (95690, 120664)), ("29", (72896, 107495, 133887, 136763))):
+                url = f"https://openssl-library.org/news/secadv/202612{day}.txt"
+                self.assertEqual(watch["sources"][url], [f"CVE-2026-{n}" for n in ids])
+                for cve in watch["sources"][url]:
+                    self.assertNotIn(cve, result["advisory_id"])
+            self.assertNotIn("CVE-2026-121481", json.dumps(result))
+
+    def test_g70_openssl_unknown_inputs_preserve_only_static_watch(self):
+        unknown = bg.openssl_advisory_observation(None)
+        self.assertEqual(unknown["status"], "unknown_unparseable_version")
+        self.assertEqual(unknown["vendor_backports"], "unknown")
+        self.assertEqual(unknown["pending_advisory"],
+                         bg.openssl_advisory_observation("OpenSSL 3.5.10")["pending_advisory"])
+        for value in ("OpenSSL 3.5.10-vendor", "OpenSSL 3.5.11-rc1", "OpenSSL 3.5.11\n",
+                      "OpenSSL 3.5.１１", "OpenSSL 3.5.11".ljust(81), "9" * 1000000, b"3.5.11"):
+            self.assertEqual(bg.openssl_advisory_observation(value), unknown)
+
     def test_g12_openssl_release_day_advisory_set(self):
         result = bg.openssl_advisory_observation("OpenSSL 3.5.10")
         self.assertEqual(result["status"], "no_older_version_flag_for_this_rule")
@@ -2579,12 +2610,15 @@ class Suite(unittest.TestCase):
         with patch.object(bg.sys, "version_info", (3, 12, 16)), \
              patch.object(bg.expat, "version_info", (2, 11, 0)), \
              patch.object(bg.sqlite3, "sqlite_version_info", (3, 54, 0)):
-            for version, expected in (("OpenSSL 3.5.9", 1), ("OpenSSL 3.5.10", 0)):
+            for version, expected in (("OpenSSL 3.5.9", 1), ("OpenSSL 3.5.10", 0), ("OpenSSL 3.5.11", 0)):
                 output = io.StringIO()
                 with patch.object(bg.ssl, "OPENSSL_VERSION", version), redirect_stdout(output):
                     code = bg.main(["--workspace", str(self.workspace), "--project", "project", "--file", "safe.py"])
                 self.assertEqual(code, expected)
-                self.assertEqual(json.loads(output.getvalue())["security_verdict"], "not_provided")
+                report = json.loads(output.getvalue())
+                self.assertEqual(report["security_verdict"], "not_provided")
+                item = next(a for a in report["runtime"]["advisories"] if a["component"] == "openssl")
+                self.assertEqual(item["pending_advisory"]["release_status"], "announced_release_unverified")
 
     def test_g6_sqlite_3540_boundary(self):
         for version, expected in (((3, 54, 0), "no_older_version_flag_for_this_rule"),

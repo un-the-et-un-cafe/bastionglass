@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.66"
+VERSION = "0.1.67"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -1083,6 +1083,22 @@ def openssl_advisory_observation(version_text: object) -> dict:
         "source": "https://openssl-library.org/news/secadv/20261201.txt",
         "evidence_checked_on": "2026-12-08", "snapshot_freshness": _snapshot_freshness("2026-12-08"), "covered_series": "3.5",
         "upstream_fixed_version": "3.5.10", "upstream_fixed_version_status": "released 2026-12-01", "vendor_backports": "unknown",
+        # Separate upstream metadata from the released comparison and its expiry.
+        "pending_advisory": {
+            "checked_on": "2026-12-30",
+            "announced_fixed_version": "3.5.11",
+            "release_status": "announced_release_unverified",
+            "scheduled_for": "2027-01-26",
+            "severity": "Low",
+            "sources": {
+                "https://openssl-library.org/news/secadv/20261222.txt": [
+                    "CVE-2026-95690", "CVE-2026-120664"],
+                "https://openssl-library.org/news/secadv/20261229.txt": [
+                    "CVE-2026-72896", "CVE-2026-107495", "CVE-2026-133887", "CVE-2026-136763"],
+            },
+            "note": "OpenSSL 3.5.10 does not address these upstream issues. "
+                    "The released comparison does not assess them.",
+        },
         "application_exposure": "unknown", "not_a_comprehensive_vulnerability_assessment": True,
     }
 

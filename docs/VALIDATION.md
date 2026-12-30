@@ -498,3 +498,7 @@ A separate review identified a mismatch between the strict UTF-8 contract and Py
 ## Repeat
 
 Use a reviewed, patched runtime and rerun the README commands in an authorized workspace. Repeat the negative tests after filesystem/runtime changes. Review the explicit manifest and private report destination before each real scan. Independent reviewers should use `AUDIT.md`, inspect code and document their actual findings before publication/adoption.
+
+## G70 OpenSSL advisory review — 30 Dec 2026
+
+`python3 -m unittest discover -s tests` passed all 383 tests. Two new tests separate the six pending Low issues from the thirteen released fixes and check malformed, vendor, prerelease and million-character input. The extended CLI test isolates OpenSSL on a clean file. Versions 3.5.9, 3.5.10 and synthetic 3.5.11 returned 1, 0 and 0 respectively, each carrying the pending watch and no security verdict. Independent evaluation reproduced exact mismatch IDs for v1–v20 (v20 234/249). The 64 benign fixtures retain only the expected b04 finding and zero correlation pairs. No release, vendor patch or application exposure can be verified from the version string.
