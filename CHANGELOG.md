@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.75 — G80 compiled execution pattern retention (30 Dec 2026)
+
+- The [study](docs/G80-STUDY.md) measures how long G37 and G43 names and roots remain in shared regex caches, compares same-file reuse and records recompilation costs. Cache behavior and reports are unchanged.
+
 ## v0.1.74 — G79 rejected cross-file target costs (30 Dec 2026)
 
 - G37 and G43 validate all files before stopping at the first excess name or root. The [study](docs/G79-STUDY.md) measures retained targets and checks independent failures and partial scan coverage.
