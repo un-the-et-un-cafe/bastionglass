@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.74 — G79 rejected cross-file target costs (30 Dec 2026)
+
+- G37 and G43 validate all files before stopping at the first excess name or root. The [study](docs/G79-STUDY.md) measures retained targets and checks independent failures and partial scan coverage.
+
 ## v0.1.73 — G78 dense cross-file pair costs (30 Dec 2026)
 
 - G37 and G43 now count distinct targets in file-pair order and stop at the first overflow. [Measurements and limits](docs/G78-STUDY.md) cover exact counts, local suppression and the first 1,000 rows.

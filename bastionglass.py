@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.73"
+VERSION = "0.1.74"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -867,6 +867,14 @@ def inspect_source(raw: bytes) -> dict:
     return {"sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw), "findings": findings}
 
 
+def _add_correlation_target(union, local, target):
+    # All files have passed validation. Never stage an oversized file set.
+    if len(union) == MAX_CORRELATION_NAMES and target not in union:
+        reject("invalid_correlation")
+    union.add(target)
+    local.add(target)
+
+
 def _correlation_rows(sources, executions, source_key):
     """Visit distinct file pairs in report order, stopping at the first overflow."""
     rows = []
@@ -935,15 +943,14 @@ def correlate_cross_file_download_execute(files):
     sources = []
     union = set()
     for text in texts:
-        names = {match.group(1) for match in _SPLIT_DOWNLOAD_RE.finditer(text)}
+        names = set()
+        sources.append(names)
+        for match in _SPLIT_DOWNLOAD_RE.finditer(text):
+            _add_correlation_target(union, names, match.group(1))
         for match in _SPLIT_DOWNLOAD_REMOTE_NAME_RE.finditer(text):
             name = _remote_name_from_url(match.group(1))
             if name is not None:
-                names.add(name)
-        sources.append(names)
-        union.update(names)
-    if len(union) > MAX_CORRELATION_NAMES:
-        reject("invalid_correlation")
+                _add_correlation_target(union, names, name)
     executions = []
     if union:
         # The execution pattern is the G25/G29 shape, built once over the
@@ -1028,12 +1035,10 @@ def correlate_cross_file_archive_extract_execute(files):
     union = set()
     for text in texts:
         roots = set()
-        for match in _ARCHIVE_COMMAND_RE.finditer(text):
-            roots |= _extraction_roots(match.group("cmd"))
         sources.append(roots)
-        union.update(roots)
-    if len(union) > MAX_CORRELATION_NAMES:
-        reject("invalid_correlation")
+        for match in _ARCHIVE_COMMAND_RE.finditer(text):
+            for root in _extraction_roots(match.group("cmd")):
+                _add_correlation_target(union, roots, root)
     executions = []
     if union:
         # The execution pattern is the G41 shape, built once over the
