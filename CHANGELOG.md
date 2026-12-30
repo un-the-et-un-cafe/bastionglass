@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.84 — G89 extraction short options (30 Dec 2026)
+
+- G41 and G43 search short options from index one. The [study](docs/G89-STUDY.md) measured a drop in traced parser peak from 525,831 to 263,659 bytes for a file-limit tar command. Five tests cover precedence, argument consumption, early exits, reports and limits. Frozen corpus and benign results are unchanged.
+
 ## v0.1.83 — G88 archive suffix comparison (30 Dec 2026)
 
 - G41 and G43 lowercase only the last eight basename characters for suffix checks. The [study](docs/G88-STUDY.md) measured a drop in traced helper peak from 524,430 to 262,300 bytes for a file-limit command ending in .TAR.BZ2. Five tests cover Unicode, suffix selection, case-sensitive matching and limits. Frozen corpus and benign results are unchanged.

@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.83"
+VERSION = "0.1.84"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -367,21 +367,20 @@ def _extraction_roots(command):
             index += 1
             continue
         if token.startswith("-") and len(token) > 1 and token[1].isalpha():
-            letters = token[1:]
             if tokens[0] == "tar":
-                if "x" in letters:
+                if token.find("x", 1) != -1:
                     extract = True
-                if "f" in letters and archive is None and index + 1 < len(tokens):
+                if token.find("f", 1) != -1 and archive is None and index + 1 < len(tokens):
                     archive = tokens[index + 1]
                     index += 2
                     continue
             else:
                 # unzip: -l lists, -p pipes to stdout, -Z is zipinfo —
                 # none extracts to disk. -d/-x/-i take a following argument.
-                if any(letter in letters for letter in "lpZ"):
+                if any(token.find(letter, 1) != -1 for letter in "lpZ"):
                     return set()
-                if any(letter in letters for letter in "dxi") and index + 1 < len(tokens):
-                    if "d" in letters:
+                if any(token.find(letter, 1) != -1 for letter in "dxi") and index + 1 < len(tokens):
+                    if token.find("d", 1) != -1:
                         directory = tokens[index + 1]
                     index += 2
                     continue
