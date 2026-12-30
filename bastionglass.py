@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.80"
+VERSION = "0.1.81"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -314,7 +314,10 @@ def _extraction_roots(command):
     archive, a variable or unusable directory, or an archive whose stem
     is not a plain path segment.
     """
-    tokens = [token.strip("\"'") for token in command.split()]
+    # Reuse the private split list while stripping each token independently.
+    tokens = command.split()
+    for position, word in enumerate(tokens):
+        tokens[position] = word.strip("\"'")
     if not tokens or tokens[0] not in ("tar", "unzip"):
         return set()
     extract = tokens[0] == "unzip"

@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.81 — G86 extraction command tokenization (30 Dec 2026)
+
+- G41 and G43 strip quotes in the existing split list. The [study](docs/G86-STUDY.md) found roughly half the traced parser peak on two file-limit inputs, with higher CPU cost on the dense list-mode command. Five tests cover token and report semantics and limits. Frozen corpus and benign results are unchanged.
+
 ## v0.1.80 — G85 extraction parent-component checks (30 Dec 2026)
 
 - G41 and G43 check for exact `..` components without splitting the root. The [study](docs/G85-STUDY.md) measured about 4.47 MB of temporary allocations per split on two file-limit inputs. Five tests cover path semantics, local suppression and resource limits. Frozen corpus and benign results are unchanged.
