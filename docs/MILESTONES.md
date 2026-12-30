@@ -93,6 +93,7 @@ Status key: ✅ done · 🔨 in progress · ⏳ planned
 
 - ✅ **G73 — Phase 1 observation, remote-name download forms** (30 Dec 2026, v0.1.68). [Study and adoption gate](G73-STUDY.md) measured `curl -OJ`, `--remote-name-all` and intervening options. Probe adds only n46 in v9–v20, with no benign fixture delta. All deferred on benign text swaps, with additional filename uncertainty for -J. Five study tests. No rule change.
 - ✅ **G74 — Phase 1 observation, remote-name merge cost** (30 Dec 2026, v0.1.69). [Measured quadratic suffix scans](G74-STUDY.md) and indexed G29/G56 execution spans by name. Expected linear merge work under ordinary dictionary costs. G37 already uses sets. Frozen mismatch records and benign results unchanged. Five new tests.
-- ⏳ **G75 — Phase 1 observation, explicit-output and archive merge costs** (no owner dependency). Measure G25 and G41 suffix scans with unrelated later executions. Review offsets, archive root selection, non-overlap, resource bounds and frozen results before any change.
+- ✅ **G75 — Phase 1 observation, explicit-output and archive merge costs** (30 Dec 2026, v0.1.70). [Study](G75-STUDY.md) measured 4,194,305 target checks and 4,196,352 copied references per merge at N=2,048. Indexed G25 and G41 execution spans (4,097 dictionary operations on that shape). Offsets, root selection, non-overlap, frozen mismatches and benign findings unchanged. Six new tests.
+- ⏳ **G76 — Phase 1 observation, execution regex costs** (no owner dependency). Measure G25, G29 and G41 regex construction and failed matches with many distinct names or roots sharing prefixes under the file cap. Review exact target selection and frozen results before any change.
 
 Last updated: 30 Dec 2026.

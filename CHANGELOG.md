@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.70 — G75 explicit-output and archive merges (30 Dec 2026)
+
+- Indexed same-file executions by output name or extraction root to avoid repeated suffix copies and searches. [Measurements and regression checks](docs/G75-STUDY.md) cover ordering, offsets and unchanged fixture results.
+
 ## v0.1.69 — G74 remote-name merge (30 Dec 2026)
 
 - Indexed same-file remote-name executions to avoid repeated suffix copies and searches. [Measurements and equivalence checks](docs/G74-STUDY.md) cover offsets, frozen labels and benign fixtures. G37 unchanged.

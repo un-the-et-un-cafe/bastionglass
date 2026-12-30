@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.69"
+VERSION = "0.1.70"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -96,6 +96,31 @@ def _remote_name_from_url(url):
 _EXECUTION_TARGET_END = r"(?=$|[\s;|&<>()])"
 
 
+def _merge_later_executions(commands, executions, target_group, command_group):
+    """Pair each eligible command with its earliest later matching execution."""
+    by_target = {}
+    for execution in executions:
+        by_target.setdefault(execution.group(target_group), []).append(execution.span())
+    for spans in by_target.values():
+        spans.reverse()
+
+    resume_after = 0
+    for command, targets in commands:
+        if command.start(command_group) < resume_after:
+            continue
+        earliest = None
+        for target in targets:
+            spans = by_target.get(target)
+            # Command ends increase, so discarded starts cannot qualify later.
+            while spans and spans[-1][0] < command.end(command_group):
+                spans.pop()
+            if spans and (earliest is None or spans[-1] < earliest):
+                earliest = spans[-1]
+        if earliest is not None:
+            yield command
+            resume_after = earliest[1]
+
+
 class _SplitDownloadAndExecute:
     """Two-pass matcher for the split download-and-execute rule (G25).
 
@@ -105,9 +130,8 @@ class _SplitDownloadAndExecute:
     every gap position, so a file of 40 download lines costs ~0.18 s
     and 2,000 lines (still under the 256 KiB cap) costs over 90 s —
     measured 2 Dec 2026 on this VM. This matcher instead does two
-    linear passes — one collecting downloads, one collecting executions
-    of the downloaded names — then merges them, so scan time stays
-    linear in file size. It keeps the RULES contract (a ``finditer``
+    passes collecting downloads and executions of the downloaded names,
+    then indexes execution spans for the merge. It keeps the RULES contract (a ``finditer``
     method over the same bounded UTF-8 text, no imports, no file reads,
     no network calls, no subprocess use) and mirrors ``re.finditer``
     non-overlapping semantics: after a download is matched to its
@@ -133,20 +157,8 @@ class _SplitDownloadAndExecute:
             r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:source\s+|\.\s+)(?:\./|/)?)"
             r"(?P<name>" + "|".join(re.escape(n) for n in names) + r")" + _EXECUTION_TARGET_END
         )
-        executions = [(m.start(), m.end(), m.group("name"))
-                      for m in execution_re.finditer(text)]
-        resume_after = 0
-        exec_idx = 0
-        for download in downloads:
-            if download.start() < resume_after:
-                continue
-            while exec_idx < len(executions) and executions[exec_idx][0] < download.end():
-                exec_idx += 1
-            for start, end, name in executions[exec_idx:]:
-                if name == download.group(1):
-                    yield download
-                    resume_after = end
-                    break
+        commands = ((download, (download.group(1),)) for download in downloads)
+        yield from _merge_later_executions(commands, execution_re.finditer(text), "name", 0)
 
 
 class _SplitDownloadAndExecuteRemoteName:
@@ -377,9 +389,9 @@ class _ArchiveExtractAndExecute:
     — the archive stem directory, or the explicit -C/-d directory —
     and matches executions under that root, with the G25/G29 execution
     shape built once over the root union (longest-first). It reuses the
-    G25 two-pass shape (one linear pass collecting extractions, one
-    collecting executions under the roots, then a merge), so scan time
-    stays linear in file size, and keeps the RULES contract (a finditer
+    G25 two-pass shape (one pass collecting extractions, one
+    collecting executions under the roots, then an indexed merge)
+    and keeps the RULES contract (a finditer
     method over the same bounded UTF-8 text, no imports, no file reads,
     no network calls, no subprocess use) and mirrors re.finditer
     non-overlapping semantics: after an extraction is matched to its
@@ -408,19 +420,7 @@ class _ArchiveExtractAndExecute:
             r"(?P<root>" + "|".join(re.escape(root) for root in roots_all) + r")/"
             r"[A-Za-z0-9_][A-Za-z0-9_.\-/]*" + _EXECUTION_TARGET_END
         )
-        executions = [(m.start(), m.end(), m.group("root")) for m in execution_re.finditer(text)]
-        resume_after = 0
-        exec_idx = 0
-        for extraction, roots in extractions:
-            if extraction.start("cmd") < resume_after:
-                continue
-            while exec_idx < len(executions) and executions[exec_idx][0] < extraction.end("cmd"):
-                exec_idx += 1
-            for start, end, root in executions[exec_idx:]:
-                if root in roots:
-                    yield extraction
-                    resume_after = end
-                    break
+        yield from _merge_later_executions(extractions, execution_re.finditer(text), "root", "cmd")
 
 
 RULES = (
