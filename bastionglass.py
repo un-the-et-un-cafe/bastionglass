@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.70"
+VERSION = "0.1.71"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -96,6 +96,22 @@ def _remote_name_from_url(url):
 _EXECUTION_TARGET_END = r"(?=$|[\s;|&<>()])"
 
 
+def _execution_literals(targets, depth=0):
+    """Factor distinct longest-first literals without changing prefix priority."""
+    # Bound regex nesting even for a long chain of successively longer paths.
+    if len(targets) == 1 or depth == 32:
+        return "|".join(re.escape(target) for target in targets)
+    prefix = os.path.commonprefix(targets)
+    groups = {}
+    for target in targets:
+        suffix = target[len(prefix):]
+        groups.setdefault(suffix[:1], []).append(suffix)
+    # Different initial characters cannot compete. An empty suffix comes
+    # last, so the regex can still fall back to a shorter archive root.
+    branches = [_execution_literals(group, depth + 1) for group in groups.values()]
+    return re.escape(prefix) + "(?:" + "|".join(branches) + ")"
+
+
 def _merge_later_executions(commands, executions, target_group, command_group):
     """Pair each eligible command with its earliest later matching execution."""
     by_target = {}
@@ -155,7 +171,7 @@ class _SplitDownloadAndExecute:
             r"(?:\b(?:sudo\s+)?(?:/(?:usr/)?bin/)?(?<![\w.])(?:sh|bash|zsh|dash)\s+(?:\./|/)?"
             r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:\./|/)?"
             r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:source\s+|\.\s+)(?:\./|/)?)"
-            r"(?P<name>" + "|".join(re.escape(n) for n in names) + r")" + _EXECUTION_TARGET_END
+            r"(?P<name>" + _execution_literals(names) + r")" + _EXECUTION_TARGET_END
         )
         commands = ((download, (download.group(1),)) for download in downloads)
         yield from _merge_later_executions(commands, execution_re.finditer(text), "name", 0)
@@ -198,7 +214,7 @@ class _SplitDownloadAndExecuteRemoteName:
             r"(?:\b(?:sudo\s+)?(?:/(?:usr/)?bin/)?(?<![\w.])(?:sh|bash|zsh|dash)\s+(?:\./|/)?"
             r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:\./|/)?"
             r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:source\s+|\.\s+)(?:\./|/)?)"
-            r"(?P<name>" + "|".join(re.escape(n) for n in names) + r")" + _EXECUTION_TARGET_END
+            r"(?P<name>" + _execution_literals(names) + r")" + _EXECUTION_TARGET_END
         )
         yield from self._merge(downloads, execution_re.finditer(text))
 
@@ -417,7 +433,7 @@ class _ArchiveExtractAndExecute:
             r"(?:\b(?:sudo\s+)?(?:/(?:usr/)?bin/)?(?<![\w.])(?:sh|bash|zsh|dash)\s+(?:\./|/)?"
             r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:\./|/)?"
             r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:source\s+|\.\s+)(?:\./|/)?)"
-            r"(?P<root>" + "|".join(re.escape(root) for root in roots_all) + r")/"
+            r"(?P<root>" + _execution_literals(roots_all) + r")/"
             r"[A-Za-z0-9_][A-Za-z0-9_.\-/]*" + _EXECUTION_TARGET_END
         )
         yield from _merge_later_executions(extractions, execution_re.finditer(text), "root", "cmd")
