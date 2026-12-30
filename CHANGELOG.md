@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.79 — G84 extraction directory normalization (30 Dec 2026)
+
+- G41 and G43 skip leading `./` pairs by index and slice once. The [study](docs/G84-STUDY.md) measured normalization CPU time falling from 11.445 to 0.491 seconds on a synthetic 4 MiB scan. Five tests cover path semantics, matching and limits. Frozen corpus and benign results are unchanged.
+
 ## v0.1.78 — G83 archive root storage (30 Dec 2026)
 
 - G41 retains root tuples for each extraction. The [study](docs/G83-STUDY.md) measured a drop from 13,382,765 to 8,489,429 command-list bytes for 29,127 repeated extractions. Five tests check storage and matching behavior. Frozen corpus and benign results are unchanged.

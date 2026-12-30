@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.78"
+VERSION = "0.1.79"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -271,6 +271,9 @@ def _archive_stem(archive):
     return base
 
 
+_ROOT_SLASHES = re.compile(r"/+")
+
+
 def _normalize_extraction_root(directory):
     """A literal extraction directory as a relative root, or None.
 
@@ -281,9 +284,14 @@ def _normalize_extraction_root(directory):
     plain-path set) — the location is then unknown, not guessed.
     """
     root = directory.rstrip("/")
-    while root.startswith("./"):
-        root = root[2:]
-    root = root.lstrip("/")
+    # Skip the prefix by index to avoid copying every remaining suffix.
+    start = 0
+    while root.startswith("./", start):
+        start += 2
+    slashes = _ROOT_SLASHES.match(root, start)
+    if slashes:
+        start = slashes.end()
+    root = root[start:]
     if root in ("", "."):
         return ""
     if ".." in root.split("/"):
