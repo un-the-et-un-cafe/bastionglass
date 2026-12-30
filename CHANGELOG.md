@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.86 — G91 extraction quote stripping (30 Dec 2026)
+
+- G41 and G43 strip quotes as words are read. The [study](docs/G91-STUDY.md) measured a drop in traced parser peak from 525,007 to 263,033 bytes for one large quoted operand after unzip list mode. Many short operands still incur the full split cost, and visiting every word took more CPU. Five tests cover quoted options, consumption, malformed words, suppression and limits.
+
 ## v0.1.85 — G90 inline extraction option values (30 Dec 2026)
 
 - G41 and G43 defer slicing inline archive and directory values until needed. The [study](docs/G90-STUDY.md) measured a drop in traced parser peak from 525,002 to 262,833 bytes for a file-limit unzip list command. Five tests cover empty values, precedence, argument consumption, early exits, reports and limits. Frozen corpus and benign results are unchanged.

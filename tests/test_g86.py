@@ -51,7 +51,7 @@ class ExtractionTokens(unittest.TestCase):
         command = Command(("unzip '-l' " + "'a' " * 65533).ljust(bg.MAX_FILE_BYTES))
         self.assertEqual(bg._extraction_roots(command), set())
         self.assertEqual(command.words[:2], ["unzip", "-l"])
-        self.assertEqual(command.words.count("a"), 65533)
+        self.assertEqual(command.words.count("'a'"), 65533)
         files = [command.encode()] * 16
         self.assertEqual(sum(map(len, files)), bg.MAX_TOTAL_BYTES)
         report = scan(files)
