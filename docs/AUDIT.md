@@ -72,3 +72,11 @@ Publish only the reviewed source, synthetic fixtures, tests, documentation and l
 ## G70 OpenSSL review
 
 In `tests/test_bastionglass.py`, `test_g70_openssl_announced_fixes_separate_from_released` pins scope, dates and unknown backports. `test_g70_openssl_unknown_inputs_preserve_only_static_watch` covers malformed and oversized input. `test_openssl_review_flag_affects_cli_exit_without_vulnerability_verdict` checks scan placement and exits. Compare against the [dated sources](MAINTENANCE.md#g70-rotating-audit-and-research).
+
+### G73 remote-name study
+
+For G29/G56 and G37 see [G73](G73-STUDY.md) and
+`tests/test_g73.py`. The five tests cover same/swapped names and G25,
+malformed operands, adoption blockers, many lines and frozen/benign parity.
+Only the study patches the shared expression. Blocker assertions record
+false candidates, never desired production behavior.

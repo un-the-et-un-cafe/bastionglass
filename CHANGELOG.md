@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.68 — G73 remote-name study (30 Dec 2026)
+
+- Deferred all three curl extensions after [swap and corpus tests](docs/G73-STUDY.md). Candidate rules and correlation behavior remain unchanged.
+
 ## v0.1.67 — G70 OpenSSL 3.5 advisory review (30 Dec 2026)
 
 - Added a dated pending advisory record for six Low issues from 22 and 29 Dec. OpenSSL schedules fixes for 26 Jan 2027. Release of 3.5.11 remains unverified. The released 3.5.10 comparison, snapshot expiry and CLI exit policy remain unchanged.

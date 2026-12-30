@@ -502,3 +502,14 @@ Use a reviewed, patched runtime and rerun the README commands in an authorized w
 ## G70 OpenSSL advisory review — 30 Dec 2026
 
 `python3 -m unittest discover -s tests` passed all 383 tests. Two new tests separate the six pending Low issues from the thirteen released fixes and check malformed, vendor, prerelease and million-character input. The extended CLI test isolates OpenSSL on a clean file. Versions 3.5.9, 3.5.10 and synthetic 3.5.11 returned 1, 0 and 0 respectively, each carrying the pending watch and no security verdict. Independent evaluation reproduced exact mismatch IDs for v1–v20 (v20 234/249). The 64 benign fixtures retain only the expected b04 finding and zero correlation pairs. No release, vendor patch or application exposure can be verified from the version string.
+
+## G73 remote-name observation study — 2026-12-30
+
+Five study tests bring discovery to 388. [Measured sets and resource
+samples](G73-STUDY.md) distinguish shipped behavior from the test-only
+probe. The initial parity assertion failed on n46. The corrected check
+requires exactly that additional remote-name mismatch in v9–v20,
+no change in v1–v8 and unchanged findings and download correlations
+across 64 benign fixtures. Frozen manifests retain their original labels.
+
+Final full run with `python3 -m unittest discover -s tests` passed all 388 tests, including the five G73 studies.

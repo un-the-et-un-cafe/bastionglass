@@ -65,3 +65,9 @@ The 2026-11-28 rule reviews **only upstream SQLite 3.x** against the 3.54.0 fix 
 CVE-2026-119586 (arbitrary command execution via the CLI shell `.recover` command, which emits attacker-planted dot-commands from database content) is **not** part of this rule: it affects the shell through 3.54.1, and a library version observation cannot assess the shell. It is carried as an explicit `cli_shell_note` stating that the upstream shell fix version was unverified on the evidence date, so a 3.54.0 library is never misread as clearing it.
 
 Upstream 3.x versions below 3.54.0 yield `patch_status_review_required`; 3.54.0+ yield only `no_older_version_flag_for_this_rule`. Other major series yield `unknown_series_not_covered`. Missing, wrongly typed, wrongly sized, negative or oversized version tuples yield `unknown_unparseable_version`. Parsing is bounded; no raw version text is accepted or emitted. `runtime.sqlite` contains a normalized numeric version or `unknown`. Consumers must not depend on any other formatting.
+
+## G73 observation boundary
+
+The [remote-name study](G73-STUDY.md) leaves the fifteen source rules,
+G37 correlations and report schemas unchanged. No response headers are
+available to source inspection. Findings remain candidates requiring review.
