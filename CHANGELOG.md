@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.78 — G83 archive root storage (30 Dec 2026)
+
+- G41 retains root tuples for each extraction. The [study](docs/G83-STUDY.md) measured a drop from 13,382,765 to 8,489,429 command-list bytes for 29,127 repeated extractions. Five tests check storage and matching behavior. Frozen corpus and benign results are unchanged.
+
 ## v0.1.77 — G82 duplicate same-file commands (30 Dec 2026)
 
 - The [study](docs/G82-STUDY.md) measures G25, G29 and G41 command lists before target deduplication at the file and scan byte limits. Four tests check retention, repeated match offsets, capped counts, suppression and validation order. Scan behavior is unchanged.

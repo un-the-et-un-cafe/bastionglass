@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.77"
+VERSION = "0.1.78"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -419,7 +419,8 @@ class _ArchiveExtractAndExecute:
         for match in _ARCHIVE_COMMAND_RE.finditer(text):
             roots = _extraction_roots(match.group("cmd"))
             if roots:
-                extractions.append((match, roots))
+                # Keep every command, but only iterate its roots after parsing.
+                extractions.append((match, tuple(roots)))
         if not extractions:
             return
         roots_all = sorted({root for _, roots in extractions for root in roots}, key=len, reverse=True)
