@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.85 — G90 inline extraction option values (30 Dec 2026)
+
+- G41 and G43 defer slicing inline archive and directory values until needed. The [study](docs/G90-STUDY.md) measured a drop in traced parser peak from 525,002 to 262,833 bytes for a file-limit unzip list command. Five tests cover empty values, precedence, argument consumption, early exits, reports and limits. Frozen corpus and benign results are unchanged.
+
 ## v0.1.84 — G89 extraction short options (30 Dec 2026)
 
 - G41 and G43 search short options from index one. The [study](docs/G89-STUDY.md) measured a drop in traced parser peak from 525,831 to 263,659 bytes for a file-limit tar command. Five tests cover precedence, argument consumption, early exits, reports and limits. Frozen corpus and benign results are unchanged.

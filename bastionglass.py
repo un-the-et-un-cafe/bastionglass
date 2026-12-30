@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.84"
+VERSION = "0.1.85"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -326,6 +326,9 @@ def _extraction_roots(command):
     extract = tokens[0] == "unzip"
     archive = None
     directory = None
+    # Keep inline tokens intact until needed. Even an empty inline value
+    # occupies its slot. Separate arguments are always literal tokens.
+    archive_start = directory_start = 0
     index = 1
     if tokens[0] == "tar" and index < len(tokens) and re.fullmatch(r"x[A-Za-z]*", tokens[index]):
         # Old-style bare mode: tar xzf archive.tar.gz
@@ -344,19 +347,23 @@ def _extraction_roots(command):
         if token in ("-f", "--file"):
             if index + 1 < len(tokens):
                 archive = tokens[index + 1]
+                archive_start = 0
             index += 2
             continue
         if token.startswith("--file="):
-            archive = token[len("--file="):]
+            archive = token
+            archive_start = len("--file=")
             index += 1
             continue
         if token in ("-C", "--directory", "-d"):
             if index + 1 < len(tokens):
                 directory = tokens[index + 1]
+                directory_start = 0
             index += 2
             continue
         if token.startswith("--directory="):
-            directory = token[len("--directory="):]
+            directory = token
+            directory_start = len("--directory=")
             index += 1
             continue
         if token == "--extract":
@@ -382,6 +389,7 @@ def _extraction_roots(command):
                 if any(token.find(letter, 1) != -1 for letter in "dxi") and index + 1 < len(tokens):
                     if token.find("d", 1) != -1:
                         directory = tokens[index + 1]
+                        directory_start = 0
                     index += 2
                     continue
             index += 1
@@ -392,6 +400,8 @@ def _extraction_roots(command):
     if not extract:
         return set()
     if directory is not None:
+        if directory_start:
+            directory = directory[directory_start:]
         root = _normalize_extraction_root(directory)
         if root is None:
             return set()
@@ -399,6 +409,8 @@ def _extraction_roots(command):
             return {root}
     if archive is None:
         return set()
+    if archive_start:
+        archive = archive[archive_start:]
     stem = _archive_stem(archive)
     if not stem or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.\-]*", stem):
         return set()
