@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.69 — G74 remote-name merge (30 Dec 2026)
+
+- Indexed same-file remote-name executions to avoid repeated suffix copies and searches. [Measurements and equivalence checks](docs/G74-STUDY.md) cover offsets, frozen labels and benign fixtures. G37 unchanged.
+
 ## v0.1.68 — G73 remote-name study (30 Dec 2026)
 
 - Deferred all three curl extensions after [swap and corpus tests](docs/G73-STUDY.md). Candidate rules and correlation behavior remain unchanged.

@@ -71,3 +71,10 @@ Upstream 3.x versions below 3.54.0 yield `patch_status_review_required`; 3.54.0+
 The [remote-name study](G73-STUDY.md) leaves the fifteen source rules,
 G37 correlations and report schemas unchanged. No response headers are
 available to source inspection. Findings remain candidates requiring review.
+
+## G74 observation boundary
+
+The remote-name index is local to one matcher invocation. Original download
+offsets and non-overlap semantics are preserved. All fifteen source rules,
+report fields, candidate classifications, G37 pair counting and input
+limits remain unchanged.

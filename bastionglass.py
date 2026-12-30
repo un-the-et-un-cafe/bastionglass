@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.68"
+VERSION = "0.1.69"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -156,9 +156,8 @@ class _SplitDownloadAndExecuteRemoteName:
     and plain ``wget`` with no ``-O`` save under the URL's last path segment,
     so the local name is implicit in the command rather than named by it —
     the G25 rule's documented scope limit. The matcher reuses the G25
-    two-pass shape (one linear pass collecting downloads, one collecting
-    executions of the derived names, then a merge), so scan time stays
-    linear in file size and the same quadratic-regex trap is avoided: a
+    two-pass shape. The indexed merge is expected linear in the event
+    count, excluding execution pattern construction and matching. A
     download whose URL has no usable local name (host only, trailing slash,
     URL-encoded segment) contributes no name and is skipped, never matched
     against a guessed name. It keeps the RULES contract (a ``finditer``
@@ -189,20 +188,28 @@ class _SplitDownloadAndExecuteRemoteName:
             r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:source\s+|\.\s+)(?:\./|/)?)"
             r"(?P<name>" + "|".join(re.escape(n) for n in names) + r")" + _EXECUTION_TARGET_END
         )
-        executions = [(m.start(), m.end(), m.group("name"))
-                      for m in execution_re.finditer(text)]
+        yield from self._merge(downloads, execution_re.finditer(text))
+
+    @staticmethod
+    def _merge(downloads, executions):
+        # Reverse each name's ordered spans so stale entries pop in O(1).
+        # Download ends increase, so a discarded span can never qualify later.
+        by_name = {}
+        for execution in executions:
+            by_name.setdefault(execution.group("name"), []).append(execution.span())
+        for spans in by_name.values():
+            spans.reverse()
+
         resume_after = 0
-        exec_idx = 0
         for download, name in downloads:
             if download.start() < resume_after:
                 continue
-            while exec_idx < len(executions) and executions[exec_idx][0] < download.end():
-                exec_idx += 1
-            for start, end, executed in executions[exec_idx:]:
-                if executed == name:
-                    yield download
-                    resume_after = end
-                    break
+            spans = by_name.get(name)
+            while spans and spans[-1][0] < download.end():
+                spans.pop()
+            if spans:
+                yield download
+                resume_after = spans[-1][1]
 
 
 # Archive-extraction half of the G41 archive-extract-and-execute rule:

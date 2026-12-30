@@ -80,3 +80,11 @@ For G29/G56 and G37 see [G73](G73-STUDY.md) and
 malformed operands, adoption blockers, many lines and frozen/benign parity.
 Only the study patches the shared expression. Blocker assertions record
 false candidates, never desired production behavior.
+
+### G74 remote-name merge
+
+For the G29/G56 remote-name candidate, see `tests/test_g74.py` and the
+[merge study](G74-STUDY.md). Compare original download spans and findings
+with the previous search, including stale launches, overlapping pairs and
+malformed URLs. Check the key-operation budget and near-cap case. G37
+deduplicates the split workload independently.

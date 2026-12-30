@@ -513,3 +513,13 @@ no change in v1–v8 and unchanged findings and download correlations
 across 64 benign fixtures. Frozen manifests retain their original labels.
 
 Final full run with `python3 -m unittest discover -s tests` passed all 388 tests, including the five G73 studies.
+
+## G74 remote-name merge — 2026-12-30
+
+Five new tests bring discovery to 393. [G74 measurements](G74-STUDY.md)
+include the previous merge as a test oracle and a 262,125-byte case.
+Compared serialized pre/post v1–v20 mismatch records, all 64 benign
+finding lists and both whole-set correlation reports byte for byte.
+No differences. All twenty manifest hashes matched. The first discovery
+run exposed a stale verification count in MAINTENANCE, corrected to 393.
+The full rerun of `python3 -m unittest discover -s tests` passed all 393 tests.
