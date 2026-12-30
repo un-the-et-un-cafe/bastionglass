@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.71"
+VERSION = "0.1.72"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -940,7 +940,7 @@ def correlate_cross_file_download_execute(files):
             r"(?:\b(?:sudo\s+)?(?:/(?:usr/)?bin/)?(?<![\w.])(?:sh|bash|zsh|dash)\s+(?:\./|/)?"
             r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:\./|/)?"
             r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:source\s+|\.\s+)(?:\./|/)?)"
-            r"(?P<name>" + "|".join(re.escape(n) for n in names) + r")" + _EXECUTION_TARGET_END
+            r"(?P<name>" + _execution_literals(names) + r")" + _EXECUTION_TARGET_END
         )
         for index, text in enumerate(texts):
             executed = {match.group("name") for match in execution_re.finditer(text)}
@@ -1045,7 +1045,7 @@ def correlate_cross_file_archive_extract_execute(files):
             r"(?:\b(?:sudo\s+)?(?:/(?:usr/)?bin/)?(?<![\w.])(?:sh|bash|zsh|dash)\s+(?:\./|/)?"
             r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:\./|/)?"
             r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:source\s+|\.\s+)(?:\./|/)?)"
-            r"(?P<root>" + "|".join(re.escape(root) for root in roots) + r")/"
+            r"(?P<root>" + _execution_literals(roots) + r")/"
             r"[A-Za-z0-9_][A-Za-z0-9_.\-/]*" + _EXECUTION_TARGET_END
         )
         for index, text in enumerate(texts):

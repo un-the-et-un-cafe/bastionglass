@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.72 — G77 cross-file execution regex costs (30 Dec 2026)
+
+- Factored shared prefixes in G37 and G43 execution patterns. [Study and limits](docs/G77-STUDY.md) cover repeated misses at manifest caps, correlation ordering and unchanged fixture results.
+
 ## v0.1.71 — G76 execution regex costs (30 Dec 2026)
 
 - Factored shared prefixes in same-file download and archive execution patterns. [Study and limits](docs/G76-STUDY.md) cover failed matches, exact target selection and unchanged fixture results.
