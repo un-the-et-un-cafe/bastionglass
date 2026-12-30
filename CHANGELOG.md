@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.82 — G87 archive basename storage (30 Dec 2026)
+
+- G41 and G43 slice the basename after the last slash. The [study](docs/G87-STUDY.md) measured a drop in traced helper peak from 262,235 to 226 bytes for a file-limit path ending in /Kit.TAR.GZ. Five tests cover preserved behavior and limits. Frozen corpus and benign results are unchanged.
+
 ## v0.1.81 — G86 extraction command tokenization (30 Dec 2026)
 
 - G41 and G43 strip quotes in the existing split list. The [study](docs/G86-STUDY.md) found roughly half the traced parser peak on two file-limit inputs, with higher CPU cost on the dense list-mode command. Five tests cover token and report semantics and limits. Frozen corpus and benign results are unchanged.

@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.81"
+VERSION = "0.1.82"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -263,7 +263,7 @@ def _archive_stem(archive):
     name with no known suffix keeps its full basename. The caller
     validates the stem against the plain-path charset.
     """
-    base = archive.rsplit("/", 1)[-1]
+    base = archive[archive.rfind("/") + 1:]
     lower = base.lower()
     for suffix in _ARCHIVE_SUFFIXES:
         if lower.endswith(suffix):
