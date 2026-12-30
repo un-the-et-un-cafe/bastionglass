@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.76 — G81 same-file retention on rejected unions (30 Dec 2026)
+
+- The [study](docs/G81-STUDY.md) measures cached G25, G29 and G41 targets after G37 or G43 rejects a union. Two tests check retention, partial findings and independent correlation results. Scan behavior is unchanged.
+
 ## v0.1.75 — G80 compiled execution pattern retention (30 Dec 2026)
 
 - The [study](docs/G80-STUDY.md) measures how long G37 and G43 names and roots remain in shared regex caches, compares same-file reuse and records recompilation costs. Cache behavior and reports are unchanged.
