@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.80 — G85 extraction parent-component checks (30 Dec 2026)
+
+- G41 and G43 check for exact `..` components without splitting the root. The [study](docs/G85-STUDY.md) measured about 4.47 MB of temporary allocations per split on two file-limit inputs. Five tests cover path semantics, local suppression and resource limits. Frozen corpus and benign results are unchanged.
+
 ## v0.1.79 — G84 extraction directory normalization (30 Dec 2026)
 
 - G41 and G43 skip leading `./` pairs by index and slice once. The [study](docs/G84-STUDY.md) measured normalization CPU time falling from 11.445 to 0.491 seconds on a synthetic 4 MiB scan. Five tests cover path semantics, matching and limits. Frozen corpus and benign results are unchanged.

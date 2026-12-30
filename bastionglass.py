@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.79"
+VERSION = "0.1.80"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -294,7 +294,8 @@ def _normalize_extraction_root(directory):
     root = root[start:]
     if root in ("", "."):
         return ""
-    if ".." in root.split("/"):
+    # Match both component boundaries without materializing every segment.
+    if root == ".." or root.startswith("../") or root.endswith("/..") or "/../" in root:
         return None
     if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.\-/]*", root):
         return None
