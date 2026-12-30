@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.82"
+VERSION = "0.1.83"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -254,6 +254,7 @@ _ARCHIVE_COMMAND_RE = re.compile(
 # Archive suffixes stripped to derive the extracted tree's stem
 # directory (longest first, so ".tar.gz" wins over ".tar").
 _ARCHIVE_SUFFIXES = (".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz", ".tar.zst", ".tzst", ".tar.lz4", ".tlz4", ".tar", ".zip")
+_MAX_ARCHIVE_SUFFIX = max(map(len, _ARCHIVE_SUFFIXES))
 
 
 def _archive_stem(archive):
@@ -264,7 +265,9 @@ def _archive_stem(archive):
     validates the stem against the plain-path charset.
     """
     base = archive[archive.rfind("/") + 1:]
-    lower = base.lower()
+    # Lowercase never deletes characters. Context can change Greek sigma,
+    # but neither lowercase form matches our ASCII suffixes.
+    lower = base[-_MAX_ARCHIVE_SUFFIX:].lower()
     for suffix in _ARCHIVE_SUFFIXES:
         if lower.endswith(suffix):
             return base[: -len(suffix)]

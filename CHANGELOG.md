@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.83 — G88 archive suffix comparison (30 Dec 2026)
+
+- G41 and G43 lowercase only the last eight basename characters for suffix checks. The [study](docs/G88-STUDY.md) measured a drop in traced helper peak from 524,430 to 262,300 bytes for a file-limit command ending in .TAR.BZ2. Five tests cover Unicode, suffix selection, case-sensitive matching and limits. Frozen corpus and benign results are unchanged.
+
 ## v0.1.82 — G87 archive basename storage (30 Dec 2026)
 
 - G41 and G43 slice the basename after the last slash. The [study](docs/G87-STUDY.md) measured a drop in traced helper peak from 262,235 to 226 bytes for a file-limit path ending in /Kit.TAR.GZ. Five tests cover preserved behavior and limits. Frozen corpus and benign results are unchanged.
