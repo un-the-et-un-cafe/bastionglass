@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.73 — G78 dense cross-file pair costs (30 Dec 2026)
+
+- G37 and G43 now count distinct targets in file-pair order and stop at the first overflow. [Measurements and limits](docs/G78-STUDY.md) cover exact counts, local suppression and the first 1,000 rows.
+
 ## v0.1.72 — G77 cross-file execution regex costs (30 Dec 2026)
 
 - Factored shared prefixes in G37 and G43 execution patterns. [Study and limits](docs/G77-STUDY.md) cover repeated misses at manifest caps, correlation ordering and unchanged fixture results.

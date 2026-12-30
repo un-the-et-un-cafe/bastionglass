@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.72"
+VERSION = "0.1.73"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -867,6 +867,24 @@ def inspect_source(raw: bytes) -> dict:
     return {"sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw), "findings": findings}
 
 
+def _correlation_rows(sources, executions, source_key):
+    """Visit distinct file pairs in report order, stopping at the first overflow."""
+    rows = []
+    for source, targets in enumerate(sources):
+        if not targets:
+            continue
+        for execution, runs in enumerate(executions):
+            if not runs:
+                continue
+            count = len(targets & runs)
+            if count:
+                if len(rows) == MAX_CORRELATIONS:
+                    return rows, True
+                rows.append({source_key: source, "execution_file_index": execution,
+                             "pairs": count, "classification": "candidate_requires_review"})
+    return rows, False
+
+
 def correlate_cross_file_download_execute(files):
     """Report download/execution pairs split across scanned files (G37).
 
@@ -914,19 +932,20 @@ def correlate_cross_file_download_execute(files):
         if "\x00" in text:
             reject("unsupported_encoding")
         texts.append(text)
-    downloaded_by = {}
-    for index, text in enumerate(texts):
+    sources = []
+    union = set()
+    for text in texts:
         names = {match.group(1) for match in _SPLIT_DOWNLOAD_RE.finditer(text)}
         for match in _SPLIT_DOWNLOAD_REMOTE_NAME_RE.finditer(text):
             name = _remote_name_from_url(match.group(1))
             if name is not None:
                 names.add(name)
-        for name in names:
-            downloaded_by.setdefault(name, set()).add(index)
-    if len(downloaded_by) > MAX_CORRELATION_NAMES:
+        sources.append(names)
+        union.update(names)
+    if len(union) > MAX_CORRELATION_NAMES:
         reject("invalid_correlation")
-    pairs = {}
-    if downloaded_by:
+    executions = []
+    if union:
         # The execution pattern is the G25/G29 shape, built once over the
         # union of downloaded names (longest-first, as in the matchers) and
         # run over every file: a generic filename capture here would let a
@@ -935,36 +954,20 @@ def correlate_cross_file_download_execute(files):
         # "sh", consuming the keyword the shell branch needed). Sharing
         # the matchers' shape keeps the execution-target boundary and
         # source/dot command positions consistent with same-file findings.
-        names = sorted(downloaded_by, key=len, reverse=True)
+        names = sorted(union, key=len, reverse=True)
         execution_re = re.compile(
             r"(?:\b(?:sudo\s+)?(?:/(?:usr/)?bin/)?(?<![\w.])(?:sh|bash|zsh|dash)\s+(?:\./|/)?"
             r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:\./|/)?"
             r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:source\s+|\.\s+)(?:\./|/)?)"
             r"(?P<name>" + _execution_literals(names) + r")" + _EXECUTION_TARGET_END
         )
-        for index, text in enumerate(texts):
-            executed = {match.group("name") for match in execution_re.finditer(text)}
-            for name in executed:
-                # A file that downloads the name itself is already covered
-                # by the G25/G29 rules on that file: the correlation only
-                # reports pairs the rules miss (G40 wiring review — the
-                # whole benign set correlated once without this, b26 -> b04
-                # on a shared "installer.sh" name, although b04's execution
-                # is its own same-file download-and-execute).
-                if index in downloaded_by[name]:
-                    continue
-                for source in sorted(downloaded_by[name]):
-                    if source != index:
-                        pairs.setdefault((source, index), set()).add(name)
-    correlations = [
-        {"download_file_index": download, "execution_file_index": execution,
-         "pairs": len(names), "classification": "candidate_requires_review"}
-        for (download, execution), names in sorted(pairs.items())
-    ]
-    capped = len(correlations) > MAX_CORRELATIONS
+        for local, text in zip(sources, texts):
+            # Suppress each locally sourced target for ALL sources (G40/G43).
+            executions.append({m.group("name") for m in execution_re.finditer(text)} - local)
+    correlations, capped = _correlation_rows(sources, executions, "download_file_index")
     return {
         "schema": "bastionglass.cross-file-correlation.v1",
-        "correlations": correlations[:MAX_CORRELATIONS],
+        "correlations": correlations,
         "correlations_capped": capped,
         "security_verdict": "not_provided",
     }
@@ -1021,17 +1024,18 @@ def correlate_cross_file_archive_extract_execute(files):
         if "\x00" in text:
             reject("unsupported_encoding")
         texts.append(text)
-    roots_by = {}
-    for index, text in enumerate(texts):
+    sources = []
+    union = set()
+    for text in texts:
         roots = set()
         for match in _ARCHIVE_COMMAND_RE.finditer(text):
             roots |= _extraction_roots(match.group("cmd"))
-        for root in roots:
-            roots_by.setdefault(root, set()).add(index)
-    if len(roots_by) > MAX_CORRELATION_NAMES:
+        sources.append(roots)
+        union.update(roots)
+    if len(union) > MAX_CORRELATION_NAMES:
         reject("invalid_correlation")
-    pairs = {}
-    if roots_by:
+    executions = []
+    if union:
         # The execution pattern is the G41 shape, built once over the
         # union of extraction roots (longest-first, as in the matcher)
         # and run over every file: a generic path capture here would
@@ -1040,7 +1044,7 @@ def correlate_cross_file_archive_extract_execute(files):
         # building its pattern from the downloaded-name union. Sharing
         # the matcher's shape also shares its semantics, including the
         # exact root followed by a slash and the execution-target boundary.
-        roots = sorted(roots_by, key=len, reverse=True)
+        roots = sorted(union, key=len, reverse=True)
         execution_re = re.compile(
             r"(?:\b(?:sudo\s+)?(?:/(?:usr/)?bin/)?(?<![\w.])(?:sh|bash|zsh|dash)\s+(?:\./|/)?"
             r"|(?:^|\n|;\s*|&&\s*|\|\|\s*)(?:\./|/)?"
@@ -1048,27 +1052,13 @@ def correlate_cross_file_archive_extract_execute(files):
             r"(?P<root>" + _execution_literals(roots) + r")/"
             r"[A-Za-z0-9_][A-Za-z0-9_.\-/]*" + _EXECUTION_TARGET_END
         )
-        for index, text in enumerate(texts):
-            executed = {match.group("root") for match in execution_re.finditer(text)}
-            for root in executed:
-                # A file that extracts the root itself is already covered
-                # by the G41 rule on that file: the correlation only
-                # reports pairs the rules miss (G40 suppression, adopted
-                # for G43 from the start).
-                if index in roots_by[root]:
-                    continue
-                for source in sorted(roots_by[root]):
-                    if source != index:
-                        pairs.setdefault((source, index), set()).add(root)
-    correlations = [
-        {"extraction_file_index": extraction, "execution_file_index": execution,
-         "pairs": len(roots), "classification": "candidate_requires_review"}
-        for (extraction, execution), roots in sorted(pairs.items())
-    ]
-    capped = len(correlations) > MAX_CORRELATIONS
+        for local, text in zip(sources, texts):
+            # Suppress each locally sourced target for ALL sources (G40/G43).
+            executions.append({m.group("root") for m in execution_re.finditer(text)} - local)
+    correlations, capped = _correlation_rows(sources, executions, "extraction_file_index")
     return {
         "schema": "bastionglass.cross-file-archive-correlation.v1",
-        "correlations": correlations[:MAX_CORRELATIONS],
+        "correlations": correlations,
         "correlations_capped": capped,
         "security_verdict": "not_provided",
     }
