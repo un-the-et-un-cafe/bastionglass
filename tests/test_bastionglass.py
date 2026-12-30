@@ -2806,8 +2806,8 @@ class AdapterEvents(unittest.TestCase):
         result = self.run_document(self.document(events))
         self.assertEqual(result["events_accepted"], 2)
         self.assertEqual(result["events_rejected_forbidden_field"], 1)
-        self.assertEqual(result["adapter_status"], "active")
-        self.assertEqual(result["finding_ids"], ["F-1", "F-3"])
+        self.assertEqual(result["adapter_status"], "incomplete")
+        self.assertIsNone(result["finding_ids"])
         self.assertNotIn("synthetic-private-value", json.dumps(result))
 
     def test_forbidden_field_with_null_value_still_rejected(self):
@@ -2863,7 +2863,7 @@ class AdapterEvents(unittest.TestCase):
         self.assertEqual(result["events_accepted"], 256)
         self.assertEqual(result["events_dropped_over_cap"], 4)
         self.assertEqual(result["events_rejected_forbidden_field"], 0)
-        self.assertEqual(result["total_count"], 0)
+        self.assertIsNone(result["total_count"])
         self.assertNotIn("MARKER-PRIVATE-VALUE-7Q", json.dumps(result))
 
     def test_extra_unknown_field_rejects_document(self):
@@ -3035,9 +3035,9 @@ class AdapterEvents(unittest.TestCase):
         forbidden = self.event(token="private-marker", finding_id="rejected")
         before = self.event(finding_id="before")
         after = self.event(finding_id="after")
-        for violations, status, ids, skipped in (
-            (3, "active", ["after", "before"], 0),
-            (4, "disabled_forbidden_fields", ["before"], 2),
+        for violations, status, accepted, skipped in (
+            (3, "incomplete", 2, 0),
+            (4, "disabled_forbidden_fields", 1, 2),
         ):
             with self.subTest(violations=violations):
                 events = [before] + [forbidden] * violations + [after, forbidden]
@@ -3045,10 +3045,10 @@ class AdapterEvents(unittest.TestCase):
                     events.pop()
                 result = self.run_document(self.document(events))
                 self.assertEqual(result["adapter_status"], status)
-                self.assertEqual(result["events_accepted"], len(ids))
+                self.assertEqual(result["events_accepted"], accepted)
                 self.assertEqual(result["events_rejected_forbidden_field"], violations)
                 self.assertEqual(result["events_not_processed_after_disable"], skipped)
-                self.assertEqual(result["finding_ids"], ids)
+                self.assertIsNone(result["finding_ids"])
                 for marker in ("private-marker", '"token"', '"rejected"'):
                     self.assertNotIn(marker, json.dumps(result))
 

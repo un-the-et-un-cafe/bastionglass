@@ -1,6 +1,6 @@
 # Phase-2 adapter interface design (document only)
 
-Status: design (G7, 28 Nov 2026), reviewed in G67 (3 Dec 2026).
+Status: design (G7, 28 Nov 2026), reviewed in G67 and [G69](G69-STUDY.md) (30 Dec 2026).
 **The synthetic harness stays unwired. No live adapter ships and no
 telemetry is connected.** See [the G67 review](G67-DESIGN.md) for the
 proposed placement and outstanding adoption gate. This document authorises nothing: each adapter
@@ -15,9 +15,9 @@ plus dated runtime patch-review observations.
 ## 1. Purpose
 
 G19 note (v0.1.15, 30 Nov 2026): a test-only synthetic harness now exists
-(`analyze_adapter_events` in `bastionglass.py`, exercised only by
-`tests/test_bastionglass.py`). It enforces §6.2/§6.3/§7.3/§10 on synthetic
-documents — exact schema, fixed enums, pinned identity, forbidden-field
+(`analyze_adapter_events` in `bastionglass.py`, exercised by
+`tests/test_bastionglass.py` and `tests/test_g69.py`). It enforces §6.2/§6.3/§7.3/§10 on synthetic
+documents — exact schema, fixed enums, within-document identity consistency, forbidden-field
 whole-event rejection with the §7.3 threshold (3), dropped-event counting
 over the 256 cap, aggregates-only summaries, nothing retained. It connects
 no adapter, reads no live input, and is not a shipped adapter: checklist
@@ -64,10 +64,9 @@ proven vulnerabilities.
 5. **Bounded execution.** The existing ceilings govern adapter input too
    (§6.3): bounded documents, bounded events, bounded strings, no
    unbounded reads.
-6. **Fail closed.** A malformed, oversized or forbidden-field-carrying
-   adapter document disables that adapter for the run and is reported with
-   a fixed code. It is never partially trusted and never silently skipped
-   (§9).
+6. **Fail closed.** Malformed or oversized documents disable the adapter.
+   Recognised forbidden event keys follow §7.3. Any rejection, drop,
+   disable or incomplete source coverage suppresses all claims (§10).
 7. **Owner stop wins.** Disabling an adapter stops its reads immediately and
    deletes its retained data (§8).
 
@@ -93,8 +92,8 @@ surface. Each finding below maps to a design rule in this document.
   body is handed to the MCP SDK's stdio transport and spawned with
   `subprocess.Popen`. **Rule:** adapter configurations and events carry no
   executable fields at all — no `command`, `exec`, `script`, `args`,
-  `env` or `cwd` keys. Any such key is a schema violation and the whole
-  document is rejected (§6.2). BastionGlass itself spawns no subprocess
+  `env` or `cwd` keys. Any such key is a schema violation. Reject the
+  event under §7.3 or the document for a top-level key (§6.2). BastionGlass itself spawns no subprocess
   for adapters (§6.1); a maintained scanner that needs execution runs as
   a separate, owner-invoked step whose output file is read, never as a
   live spawn from the tool.
@@ -190,12 +189,13 @@ Each event has exactly these keys:
 Validation rules, all test-enforced before any adapter ships:
 
 - Malformed UTF-8/JSON, duplicate keys, nonfinite constants, oversized or
-  over-deep inputs, extra fields, wrong enums and wrong numeric types are
+  over-deep inputs, unknown extra fields, wrong enums and wrong numeric types are
   rejected with a fixed `invalid_adapter_document` code. Rejected values
   are never echoed.
 - Any key that looks executable (`command`, `exec`, `script`, `args`,
   `env`, `cwd`, `shell`, `url`, `endpoint`) is a schema violation, not
-  an ignored extra — the whole document is rejected (§4, CVE-2026-123022).
+  an ignored extra. At event level apply §7.3, including to executable
+  keys. Extra document keys invalidate the document (§4, CVE-2026-123022).
 - Adapter output is never rendered as markup or a link, and no field is
   passed to a shell, an importer or a deserialiser beyond the strict
   JSON parser.
@@ -327,6 +327,13 @@ emitted report.**
 | Owner disables adapter mid-run | Reads stop immediately; run reports `disabled_by_owner` |
 | Adapter requests an undeclared permission | Refused at load; fixed code |
 | Dropped events (over the 256 cap) | Counted and reported as `adapter_events_dropped: N`; a dropped event is never silently lost |
+
+The first rejected event makes coverage incomplete. The fourth disables
+processing. Keep only diagnostic counts (accepted means structurally valid),
+status and fixed reasons on partial coverage. Return null for finding IDs,
+type and severity distributions and provider count sums, including claims
+from before the loss. Disabled takes precedence over rejection, then drop,
+then incomplete source coverage. Retain every applicable loss counter.
 
 No failure mode results in the tool trusting partial adapter data, and
 no failure mode is reported as a clean run.

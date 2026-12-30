@@ -1,0 +1,24 @@
+{
+  "event": {
+    "adapter": "fixture@1",
+    "observed_at": "2026-12-30T00:00:00Z",
+    "path": "sample.py",
+    "content_sha256": null,
+    "event_type": "finding_reported",
+    "severity": "review_required",
+    "finding_id": null,
+    "count": 1
+  },
+  "cases": [
+    ["positive-a", [{"finding_id":"A"}], ["A"], "observed"],
+    ["positive-b", [{"finding_id":"B"}], ["B"], "observed"],
+    ["negative", [{"event_type":"file_observed","severity":"info"}], [], "observed"],
+    ["unsupported-claim", [{"finding_id":"B"}], [], "observed"],
+    ["missing-claim", [], ["A"], "observed"],
+    ["malformed", [{"count":true}], [], "invalid_adapter_document"],
+    ["forbidden", [{"finding_id":"A"},{"token":"PRIVATE"}], ["A"], "adapter_event_forbidden_field"],
+    ["disabled", [{"finding_id":"B"},{"exec":null},{"exec":null},{"exec":null},{"exec":null},{}], ["B"], "adapter_disabled_forbidden_fields"],
+    ["cap", [{"repeat":256},{"finding_id":"A"}], ["A"], "adapter_events_dropped"],
+    ["oversize", [{"finding_id":"B"}], ["B"], "invalid_adapter_document"]
+  ]
+}

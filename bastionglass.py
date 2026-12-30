@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.65"
+VERSION = "0.1.66"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -1325,7 +1325,7 @@ def _validate_adapter_identity(value: object) -> None:
         reject("invalid_adapter_document")
 
 
-def analyze_adapter_events(raw: bytes) -> dict:
+def analyze_adapter_events(raw: bytes, *, source_complete: bool = True) -> dict:
     """Strict validation of a synthetic adapter-event document (G19 harness).
 
     Implements docs/ADAPTERS.md §6.2/§6.3/§7.3/§10 for synthetic documents
@@ -1338,7 +1338,8 @@ def analyze_adapter_events(raw: bytes) -> dict:
     never validated, so a forbidden field in a dropped event is not counted as a
     rejection. Past the forbidden-field threshold (3 events) the adapter is
     disabled for the remainder of the run and later events are counted as
-    not processed, never trusted. A malformed, oversized or over-deep
+    not processed, never trusted. Any loss or incomplete source coverage
+    suppresses all claim aggregates. A malformed, oversized or over-deep
     document raises the fixed ``invalid_adapter_document`` code: the adapter
     is disabled for the run and the caller reports it as such. No file is
     read or written, no network call is made, no subprocess is spawned, and
@@ -1418,16 +1419,30 @@ def analyze_adapter_events(raw: bytes) -> dict:
         by_severity[severity] += 1
         if finding_id is not None:
             finding_ids.add(finding_id)
+    if disabled:
+        reason = "adapter_disabled_forbidden_fields"
+    elif rejected_forbidden:
+        reason = "adapter_event_forbidden_field"
+    elif dropped_over_cap:
+        reason = "adapter_events_dropped"
+    elif source_complete is not True:
+        reason = "source_scan_incomplete"
+    else:
+        reason = "observed"
+    partial = reason != "observed"
     return {
         "schema": "bastionglass.adapter-summary.v1", "source": "synthetic",
         "adapter": adapter,
-        "adapter_status": "disabled_forbidden_fields" if disabled else "active",
+        "adapter_status": "disabled_forbidden_fields" if disabled else ("incomplete" if partial else "active"),
+        "partial": partial, "reason": reason,
         "events_accepted": accepted,
         "events_rejected_forbidden_field": rejected_forbidden,
         "events_dropped_over_cap": dropped_over_cap,
         "events_not_processed_after_disable": not_processed_after_disable,
-        "events_by_type": by_type, "events_by_severity": by_severity,
-        "finding_ids": sorted(finding_ids), "total_count": total_count,
+        "events_by_type": None if partial else by_type,
+        "events_by_severity": None if partial else by_severity,
+        "finding_ids": None if partial else sorted(finding_ids),
+        "total_count": None if partial else total_count,
         "live_telemetry_connected": False, "retained_after_report": False,
         "security_verdict": "not_provided",
     }

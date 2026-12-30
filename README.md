@@ -8,7 +8,7 @@ The intended platform includes malware detection, endpoint detection and respons
 
 Independent security assessment and, where appropriate, external certification are goals; neither is currently held. No assessment, certification or future feature can prove a workspace safe or guarantee freedom from present or future vulnerabilities.
 
-## What works in v0.1.64
+## What works in v0.1.66
 
 - Explicit workspace, project and file manifest. No recursive discovery of a home directory, credentials, Git history or unrelated projects.
 - Component-by-component directory opens with `O_NOFOLLOW`; regular single-link files only. Symlinks, hardlinks, special files and dot paths are rejected.
@@ -23,7 +23,7 @@ result is one finding on b04 and zero cross-file download and archive
 correlations. See the [fixture inventory](fixtures/benign/README.md).
 
 The [Phase-2 adapter review](docs/G67-DESIGN.md) records the proposed report
-contract and adoption gate. The synthetic adapter harness stays unwired. The
+contract and adoption gate. The [G69 gate](docs/G69-STUDY.md) did not pass. The synthetic adapter harness suppresses claims on incomplete coverage and stays unwired. The
 [G68 archive wrapper review](docs/G68-STUDY.md) measured literal `time` and
 plain `xargs` forms and did not adopt them because quoted separators remain
 ambiguous to the matcher.

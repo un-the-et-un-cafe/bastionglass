@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.1.66 — G69 Phase-2 adapter gate (30 Dec 2026)
+
+- Gate **NOT PASSED**. The [scorecard](docs/G69-STUDY.md) records the missing candidate and evidence. No adapter, telemetry, CLI or scan integration was added.
+- The synthetic harness suppresses claim aggregates on incomplete coverage. Added versioned event labels, forbidden-field regression cases and local failure probes. Existing source corpus results and advisory snapshot are unchanged.
+
 ## Unreleased bounded archive-extraction wrapper adoption review (G68) — 2026-12-08
 
 - Version 0.1.64 records the measured verdict for literal command-position `time` and plain `xargs` at G41 and G43. Both pass the direct positive, echo, list-mode, ordering and split-file controls, but both misread a quoted semicolon as shell syntax; neither form is adopted.
