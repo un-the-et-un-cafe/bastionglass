@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.94 — G99 execution regex compilation peak (31 Dec 2026)
+
+- The [study](docs/G99-STUDY.md) measured cold compiler peaks about 22 times higher for divergent names than shared prefixes at both synthetic limits. The divergent file case peaked at 20,230,885 traced compiler bytes and retained 1,730,237 after collection, excluding prebuilt text. Only VERSION changed in production. Five tests cover reports, malformed and near-miss inputs, limits, suppression and shared cache reuse.
+
 ## v0.1.93 — G98 execution common-prefix scans (31 Dec 2026)
 
 - Kept the execution literal builder unchanged. The [study](docs/G98-STUDY.md) counted 55,380 repeated character comparisons on long shared prefixes at both limits. Starting at the group offset helped shared builds but gave mixed results on divergent inputs. Five tests cover branch order, depth, fallback offsets, reports, malformed paths, suppression and limits.
