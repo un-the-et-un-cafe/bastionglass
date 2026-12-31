@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.94"
+VERSION = "0.1.95"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -731,19 +731,24 @@ ADAPTER_TIMESTAMP_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1
 
 
 def _snapshot_freshness(evidence_checked_on: object, today=None) -> str:
-    """An audited advisory snapshot is current only while its evidence is fresh.
-
-    The snapshot ships with the tool (no network access by design), so its
-    audited versions are the latest audited set only until the evidence ages
-    out; past the limit the snapshot reports itself stale instead of silently
-    pinning old versions.
-    """
+    """Only evidence aged 0 through 45 UTC calendar days is current."""
+    if not isinstance(evidence_checked_on, str) or len(evidence_checked_on) != 10:
+        return "advisory_snapshot_date_unknown"
     try:
         checked = datetime.strptime(evidence_checked_on, "%Y-%m-%d").date()
-    except (TypeError, ValueError):
+    except ValueError:
+        return "advisory_snapshot_date_unknown"
+    if checked.isoformat() != evidence_checked_on:
         return "advisory_snapshot_date_unknown"
     today = today or datetime.now(timezone.utc).date()
-    return "advisory_snapshot_stale" if (today - checked).days > ADVISORY_SNAPSHOT_MAX_AGE_DAYS else "advisory_snapshot_current"
+    age = (today - checked).days
+    if age < 0:
+        return "advisory_snapshot_date_unknown"
+    return "advisory_snapshot_stale" if age > ADVISORY_SNAPSHOT_MAX_AGE_DAYS else "advisory_snapshot_current"
+
+
+def _snapshot_fields(checked_on: str) -> dict:
+    return {"evidence_checked_on": checked_on, "snapshot_freshness": _snapshot_freshness(checked_on)}
 
 
 class BoundaryError(Exception):
@@ -1127,7 +1132,7 @@ def openssl_advisory_observation(version_text: object) -> dict:
         "observed_version": ".".join(map(str, version)) if version else "unknown",
         "advisory_id": "CVE-2026-88822, CVE-2026-88823, CVE-2026-95691, CVE-2026-95692, CVE-2026-107496, CVE-2026-35190, CVE-2026-107493, CVE-2026-124709, CVE-2026-84786, CVE-2026-107494, CVE-2026-121482, CVE-2026-84785, CVE-2026-120666", "status": status,
         "source": "https://openssl-library.org/news/secadv/20261201.txt",
-        "evidence_checked_on": "2026-12-08", "snapshot_freshness": _snapshot_freshness("2026-12-08"), "covered_series": "3.5",
+        **_snapshot_fields("2026-12-08"), "covered_series": "3.5",
         "upstream_fixed_version": "3.5.10", "upstream_fixed_version_status": "released 2026-12-01", "vendor_backports": "unknown",
         # Separate upstream metadata from the released comparison and its expiry.
         "pending_advisory": {
@@ -1177,7 +1182,7 @@ def expat_advisory_observation(version_info: object) -> dict:
         "observed_version": ".".join(map(str, version)) if version else "unknown",
         "advisory_id": "CVE-2026-124317, CVE-2026-128241, CVE-2026-134703, CVE-2026-137992", "status": status,
         "source": "https://github.com/libexpat/libexpat/releases/latest",
-        "evidence_checked_on": "2026-12-08", "snapshot_freshness": _snapshot_freshness("2026-12-08"), "covered_series": "2",
+        **_snapshot_fields("2026-12-08"), "covered_series": "2",
         "upstream_fixed_version": "2.11.0", "upstream_fixed_version_status": "released 2026-11-23",
         "unresolved_advisory_note": "CVE-2026-137992 (CVSS 4.0 8.7; affects libexpat through 2.11.0): fix merged in PR #1537 on 2026-11-30 and assigned to 2.12.0; no released fixed version verified as of 2026-12-08, so the 2.11.0 boundary is unchanged",
         "unresolved_advisory_source": "https://github.com/libexpat/libexpat/pull/1537",
@@ -1218,7 +1223,7 @@ def sqlite_advisory_observation(version_info: object) -> dict:
         "advisory_id": "CVE-2026-119371, CVE-2026-119372, CVE-2026-119373, CVE-2026-119374, CVE-2026-119375, CVE-2026-119376, CVE-2026-119377, CVE-2026-119378, CVE-2026-119379, CVE-2026-119591", "status": status,
         "source": "https://sqlite.org/cves.html",
         "release_source": "https://sqlite.org/changes.html",
-        "evidence_checked_on": "2026-12-08", "snapshot_freshness": _snapshot_freshness("2026-12-08"), "covered_series": "3",
+        **_snapshot_fields("2026-12-08"), "covered_series": "3",
         "upstream_fixed_version": "3.54.0",
         "cli_shell_note": "CVE-2026-119586 affects the sqlite3 CLI shell .recover command through 3.54.1; SQLite 3.55.0 makes generated .recover output begin with .safe, but upstream has not stated a fixed shell version and its CVE page still conditions safety on --safe; this library observation does not assess the shell",
         "vendor_backports": "unknown",
@@ -1236,7 +1241,7 @@ def runtime_observation() -> dict:
         python_status = "patch_status_review_required"
     else:
         python_status = "no_older_version_flag_for_this_rule"
-    advisories.append({"component": "python", "status": python_status, "source": "https://www.python.org/doc/versions/", "evidence_checked_on": "2026-12-08", "snapshot_freshness": _snapshot_freshness("2026-12-08"), "vendor_backports": "unknown", "not_a_comprehensive_vulnerability_assessment": True})
+    advisories.append({"component": "python", "status": python_status, "source": "https://www.python.org/doc/versions/", **_snapshot_fields("2026-12-08"), "vendor_backports": "unknown", "not_a_comprehensive_vulnerability_assessment": True})
     advisories.append(expat_advisory_observation(expat_version))
     openssl = openssl_advisory_observation(getattr(ssl, "OPENSSL_VERSION", None))
     advisories.append(openssl)
@@ -1856,7 +1861,7 @@ def main(argv=None) -> int:
         print(json.dumps({"schema": "bastionglass.error.v1", "status": "not_scanned", "reason": str(error)}))
         return 2
     print(json.dumps(report, indent=2, sort_keys=True))
-    runtime_review = any(item["status"] == "patch_status_review_required" or item.get("snapshot_freshness") == "advisory_snapshot_stale" for item in report["runtime"]["advisories"])
+    runtime_review = any(item["status"] == "patch_status_review_required" or item.get("snapshot_freshness") != "advisory_snapshot_current" for item in report["runtime"]["advisories"])
     return 0 if report["complete"] and not report["candidate_findings"] and not report["cross_file_correlations"]["correlations"] and not report["cross_file_archive_correlations"]["correlations"] and not runtime_review else 1
 
 

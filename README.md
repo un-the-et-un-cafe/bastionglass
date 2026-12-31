@@ -51,7 +51,9 @@ Run the second command from the repository directory. `--workspace` is an explic
 
 JSON goes to standard output. Save it **outside the source/publication tree** only if needed, using a destination already protected by the environment. Reports disclose runtime versions, file lengths and hashes; treat them as private even though source text and filenames are omitted. The suite neither configures storage permissions nor encrypts reports. `.gitignore` is defense in depth, not a sharing boundary.
 
-Exit codes: `0` means every requested source file was observed with no heuristic candidates and no curated runtime patch-review flag; `1` means review is needed or a file was not scanned; `2` means the invocation or workspace boundary was rejected. None is a comprehensive security verdict.
+Exit codes: `0` means every requested source file was observed with no heuristic candidates and no curated runtime patch-review flag, with all advisory dates current; `1` means review is needed or a file was not scanned; `2` means the invocation or workspace boundary was rejected. None is a comprehensive security verdict.
+
+The offline snapshot is current from the evidence date through day 45 inclusive, using the local UTC clock. Later dates of observation make it stale. Future or malformed evidence dates give `advisory_snapshot_date_unknown`. Both stale and unknown dates request review (exit `1`) without changing the version comparison.
 
 For synthetic traffic tests, use `analyze_synthetic_traffic` with `fixtures/traffic-synthetic.json` through the documented Python API. There is deliberately no live-capture CLI.
 

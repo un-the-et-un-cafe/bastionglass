@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.95 — G100 future advisory evidence dates (31 Dec 2026)
+
+- Python, Expat, OpenSSL and SQLite now report unknown freshness for future or malformed evidence dates. Unknown and stale dates request CLI review even when version checks raise no flag. The [study](docs/G100-STUDY.md) records five tests covering the inclusive 0–45 day window, clock skew, malformed and oversized dates, patch scope and review exits. Advisory evidence and version thresholds are unchanged.
+
 ## v0.1.94 — G99 execution regex compilation peak (31 Dec 2026)
 
 - The [study](docs/G99-STUDY.md) measured cold compiler peaks about 22 times higher for divergent names than shared prefixes at both synthetic limits. The divergent file case peaked at 20,230,885 traced compiler bytes and retained 1,730,237 after collection, excluding prebuilt text. Only VERSION changed in production. Five tests cover reports, malformed and near-miss inputs, limits, suppression and shared cache reuse.
