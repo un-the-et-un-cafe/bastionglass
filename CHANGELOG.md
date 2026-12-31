@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.89 — G94 repeated execution roots (31 Dec 2026)
+
+- Kept G41 and G43 unchanged. The [study](docs/G94-STUDY.md) found that interning still copied each matched root and raised repeated-root scan CPU about 12% with essentially unchanged traced peak. Five tests cover execution order, near matches, malformed paths, local suppression and limits. Frozen mismatch lists and benign results are unchanged.
+
 ## v0.1.88 — G93 extraction command spans (31 Dec 2026)
 
 - G41 and G43 read words within the original command bounds. The [study](docs/G93-STUDY.md) measured traced parser peak falling from 265,020 to 2,866 bytes on an embedded file-limit unzip list command. List-mode scan CPU rose about 6%. Five tests cover offsets, separators, malformed operands, suppression and limits. Frozen mismatch lists and benign results are unchanged.
