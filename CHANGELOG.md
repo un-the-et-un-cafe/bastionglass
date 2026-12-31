@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.93 — G98 execution common-prefix scans (31 Dec 2026)
+
+- Kept the execution literal builder unchanged. The [study](docs/G98-STUDY.md) counted 55,380 repeated character comparisons on long shared prefixes at both limits. Starting at the group offset helped shared builds but gave mixed results on divergent inputs. Five tests cover branch order, depth, fallback offsets, reports, malformed paths, suppression and limits.
+
 ## v0.1.92 — G97 execution literal suffix storage (31 Dec 2026)
 
 - G25/G29/G41 and G37/G43 now group original names by offset. The [study](docs/G97-STUDY.md) measured nested union builder peak falling from 9,327,034 to 1,305,936 traced bytes. Shallow union builder CPU rose. Five tests cover depth, branch order, reuse, fallback offsets, malformed paths, suppression and limits.

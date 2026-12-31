@@ -72,8 +72,8 @@ class G8ProposalTests(unittest.TestCase):
                 self.assertNotIn("✅ **G8", line)
                 self.assertIn("🔨", line)
         # No version bump or tag for the uncompleted G8 milestone itself;
-        # the current version reflects the completed G92 milestone instead.
-        self.assertEqual(bg.VERSION, "0.1.92")
+        # the current version reflects the completed G98 milestone instead.
+        self.assertEqual(bg.VERSION, "0.1.93")
 
 
 if __name__ == "__main__":
