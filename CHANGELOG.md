@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.91 — G96 execution literal grouping (31 Dec 2026)
+
+- Kept execution literal grouping unchanged. The [study](docs/G96-STUDY.md) measured 4,286 to 11,737 discarded lists at the 4,096-target union limit. Lazy grouping showed no consistent benefit across file and union cases. Five tests cover ordered branches, shorter-root fallback, offsets, malformed paths, local suppression and limits.
+
 ## v0.1.90 — G95 execution span buckets (31 Dec 2026)
 
 - Kept the G25/G41 and G29 indexes unchanged. The [study](docs/G95-STUDY.md) measured 4,095 discarded lists per repeated-target file and zero for distinct targets. Lazy buckets showed no consistent scan benefit. Five tests cover execution order, resumption, near misses, incomplete paths, local suppression and byte limits.
