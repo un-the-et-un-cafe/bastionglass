@@ -59,16 +59,17 @@ class ExtractionOptions(unittest.TestCase):
                 searches.append((letter, start))
                 return super().find(letter, start)
 
-        class Command(str):
-            def split(self):
-                return [Token(word) if word.startswith("-") else word for word in super().split()]
+        original = bg._extraction_words
 
-        parse = bg._extraction_roots
+        def tracked(command):
+            for word in original(command):
+                yield Token(word) if word.startswith("-") else word
+
         tar = b"tar -x" + b"a" * (bg.MAX_FILE_BYTES - 15) + b"f Kit.tar"
         unzip = b"unzip -l" + b"a" * (bg.MAX_FILE_BYTES - 8)
         files = [tar, unzip] * 8
         self.assertEqual(sum(map(len, files)), bg.MAX_TOTAL_BYTES)
-        with patch.object(bg, "_extraction_roots", lambda cmd: parse(Command(cmd))):
+        with patch.object(bg, "_extraction_words", tracked):
             self.assertTrue(scan(files)["complete"])
             with self.assertRaisesRegex(bg.BoundaryError, "^file_limit$"):
                 bg.inspect_source(unzip + b"a")

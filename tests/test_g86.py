@@ -45,13 +45,10 @@ class ExtractionTokens(unittest.TestCase):
     def test_reuse_at_file_and_scan_limits(self):
         class Command(str):
             def split(self):
-                self.words = super().split()
-                return self.words
+                raise AssertionError("eager split")
 
         command = Command(("unzip '-l' " + "'a' " * 65533).ljust(bg.MAX_FILE_BYTES))
         self.assertEqual(bg._extraction_roots(command), set())
-        self.assertEqual(command.words[:2], ["unzip", "-l"])
-        self.assertEqual(command.words.count("'a'"), 65533)
         files = [command.encode()] * 16
         self.assertEqual(sum(map(len, files)), bg.MAX_TOTAL_BYTES)
         report = scan(files)

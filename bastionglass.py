@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.86"
+VERSION = "0.1.87"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -305,6 +305,11 @@ def _normalize_extraction_root(directory):
     return root
 
 
+def _extraction_words(command):
+    # Unicode \S follows str.split() whitespace, including inside quotes.
+    return (match[0] for match in re.finditer(r"\S+", command))
+
+
 def _extraction_roots(command):
     """Execution-tree roots an archive-extraction command implies.
 
@@ -317,15 +322,13 @@ def _extraction_roots(command):
     archive, a variable or unusable directory, or an archive whose stem
     is not a plain path segment.
     """
-    # Split before stripping. Quotes never group words or remove empty slots.
-    tokens = command.split()
+    words = _extraction_words(command)
 
-    def stripped(position):
-        # Release the raw word when replacing it with a potentially large value.
-        tokens[position] = tokens[position].strip("\"'")
-        return tokens[position]
+    def operand():
+        word = next(words, None)
+        return word.strip("\"'") if word is not None else None
 
-    program = stripped(0) if tokens else None
+    program = operand()
     if program not in ("tar", "unzip"):
         return set()
     extract = program == "unzip"
@@ -334,75 +337,61 @@ def _extraction_roots(command):
     # Keep inline tokens intact until needed. Even an empty inline value
     # occupies its slot. Separate arguments are always literal tokens.
     archive_start = directory_start = 0
-    index = 1
-    while index < len(tokens):
-        token = stripped(index)
+    for index, word in enumerate(words, 1):
+        token = word.strip("\"'")
         if index == 1 and program == "tar" and re.fullmatch(r"x[A-Za-z]*", token):
-            # Old-style bare mode: tar xzf archive.tar.gz
             extract = True
-            if "f" in token and index + 1 < len(tokens):
-                archive = stripped(index + 1)
-                index += 2
-            else:
-                index += 1
+            if "f" in token:
+                archive = operand()
             continue
         if token == "--":
-            if archive is None and index + 1 < len(tokens):
-                archive = stripped(index + 1)
+            if archive is None:
+                archive = operand()
             break
         if token in ("-f", "--file"):
-            if index + 1 < len(tokens):
-                archive = stripped(index + 1)
+            value = operand()
+            if value is not None:
+                archive = value
                 archive_start = 0
-            index += 2
             continue
         if token.startswith("--file="):
             archive = token
             archive_start = len("--file=")
-            index += 1
             continue
         if token in ("-C", "--directory", "-d"):
-            if index + 1 < len(tokens):
-                directory = stripped(index + 1)
+            value = operand()
+            if value is not None:
+                directory = value
                 directory_start = 0
-            index += 2
             continue
         if token.startswith("--directory="):
             directory = token
             directory_start = len("--directory=")
-            index += 1
             continue
         if token == "--extract":
             extract = True
-            index += 1
             continue
         if token.startswith("--"):
-            index += 1
             continue
         if token.startswith("-") and len(token) > 1 and token[1].isalpha():
             if program == "tar":
                 if token.find("x", 1) != -1:
                     extract = True
-                if token.find("f", 1) != -1 and archive is None and index + 1 < len(tokens):
-                    archive = stripped(index + 1)
-                    index += 2
-                    continue
+                if token.find("f", 1) != -1 and archive is None:
+                    archive = operand()
             else:
-                # unzip: -l lists, -p pipes to stdout, -Z is zipinfo —
-                # none extracts to disk. -d/-x/-i take a following argument.
                 if any(token.find(letter, 1) != -1 for letter in "lpZ"):
                     return set()
-                if any(token.find(letter, 1) != -1 for letter in "dxi") and index + 1 < len(tokens):
-                    if token.find("d", 1) != -1:
-                        directory = stripped(index + 1)
+                if token.find("d", 1) != -1:
+                    value = operand()
+                    if value is not None:
+                        directory = value
                         directory_start = 0
-                    index += 2
-                    continue
-            index += 1
+                elif any(token.find(letter, 1) != -1 for letter in "xi"):
+                    next(words, None)
             continue
         if archive is None:
             archive = token
-        index += 1
     if not extract:
         return set()
     if directory is not None:

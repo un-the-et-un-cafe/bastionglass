@@ -52,12 +52,17 @@ class InlineValues(unittest.TestCase):
                     raise AssertionError("discarded inline value copied")
                 return super().__getitem__(key)
 
-        class Command(str):
-            def split(self):
-                words = super().split()
-                seen.append((words[1].index("="), words[2]))
-                words[1] = Token(words[1])
-                return words
+        original = bg._extraction_words
+
+        def tracked(command):
+            words = original(command)
+            yield next(words)
+            inline = next(words)
+            yield Token(inline)
+            option = next(words)
+            seen.append((inline.index("="), option))
+            yield option
+            yield from words
 
         files = []
         for prefix, replacement in ((b"unzip --file=", b" -f Kit.zip"),
@@ -66,8 +71,7 @@ class InlineValues(unittest.TestCase):
                 files.append(prefix + b"a" * (bg.MAX_FILE_BYTES - len(prefix + tail)) + tail)
         files *= 4
         self.assertEqual(sum(map(len, files)), bg.MAX_TOTAL_BYTES)
-        parse = bg._extraction_roots
-        with patch.object(bg, "_extraction_roots", lambda cmd: parse(Command(cmd))):
+        with patch.object(bg, "_extraction_words", tracked):
             self.assertTrue(scan(files)["complete"])
             with self.assertRaisesRegex(bg.BoundaryError, "^file_limit$"):
                 bg.inspect_source(files[0] + b"a")

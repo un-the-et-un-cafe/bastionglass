@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.87 — G92 extraction split tails (31 Dec 2026)
+
+- G41 and G43 stop reading words at early exits. The [study](docs/G92-STUDY.md) measured traced parser peak falling from 2,805,096 to 2,838 bytes for a file-limit unzip list command with many unused words. Full traversal and short commands took more CPU. Five tests cover whitespace, consumption, malformed operands, local suppression and limits. Frozen mismatch lists and benign results are unchanged.
+
 ## v0.1.86 — G91 extraction quote stripping (30 Dec 2026)
 
 - G41 and G43 strip quotes as words are read. The [study](docs/G91-STUDY.md) measured a drop in traced parser peak from 525,007 to 263,033 bytes for one large quoted operand after unzip list mode. Many short operands still incur the full split cost, and visiting every word took more CPU. Five tests cover quoted options, consumption, malformed words, suppression and limits.

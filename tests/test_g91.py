@@ -39,23 +39,23 @@ class ExtractionQuotes(unittest.TestCase):
     def test_unused_tail_at_limits(self):
         seen = []
 
-        class Unused(str):
-            def strip(self, chars):
-                raise AssertionError("unused word stripped")
+        original = bg._extraction_words
 
-        class Command(str):
-            def split(self):
-                words = super().split()
-                seen.append(words[1])
-                words[-1] = Unused(words[-1])
-                return words
+        def tracked(command):
+            words = original(command)
+            yield next(words)
+            flag = next(words)
+            seen.append(flag)
+            yield flag
+            if flag == "'--'":
+                yield next(words)
+            raise AssertionError("unused word requested")
 
         prefixes = ["unzip '-l' ", "unzip '-p' ", "unzip '-Z' ", "unzip '--' 'Kit.zip' "]
         files = [(prefix + '"' + 'a' * (bg.MAX_FILE_BYTES - len(prefix) - 2) + '"').encode()
                  for prefix in prefixes] * 4
         self.assertEqual(sum(map(len, files)), bg.MAX_TOTAL_BYTES)
-        parse = bg._extraction_roots
-        with patch.object(bg, "_extraction_roots", lambda cmd: parse(Command(cmd))):
+        with patch.object(bg, "_extraction_words", tracked):
             self.assertTrue(scan(files)["complete"])
             with self.assertRaisesRegex(bg.BoundaryError, "^file_limit$"):
                 bg.inspect_source(files[0] + b"a")
