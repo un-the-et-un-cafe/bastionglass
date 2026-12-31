@@ -2446,13 +2446,27 @@ class Suite(unittest.TestCase):
                 self.assertEqual(result["observed_version"], "unknown")
                 self.assertNotIn("synthetic-marker", json.dumps(result))
 
+    def _check_advisory_window(self, observe, cases):
+        from datetime import datetime, timezone
+
+        for day, freshness in (("2026-12-07", "date_unknown"), ("2026-12-08", "current"),
+                               ("2027-01-22", "current"), ("2027-01-23", "stale")):
+            for version, status in cases:
+                with self.subTest(day=day, version=version), patch.object(bg, "datetime", wraps=datetime) as clock:
+                    clock.now.return_value = datetime.fromisoformat(day).replace(tzinfo=timezone.utc)
+                    result = observe(version)
+                    clock.now.assert_called_once_with(timezone.utc)
+                    self.assertEqual(result["evidence_checked_on"], "2026-12-08")
+                    self.assertEqual(result["snapshot_freshness"], "advisory_snapshot_" + freshness)
+                    self.assertEqual(result["status"], status)
+
     def test_g20_expat_evidence_date_and_freshness_window(self):
-        from datetime import date
-        result = bg.expat_advisory_observation((2, 10, 0))
-        self.assertEqual(result["evidence_checked_on"], "2026-12-08")
-        self.assertEqual(result["snapshot_freshness"], "advisory_snapshot_current")
-        self.assertEqual(bg._snapshot_freshness("2026-12-08", today=date(2027, 1, 22)), "advisory_snapshot_current")
-        self.assertEqual(bg._snapshot_freshness("2026-12-08", today=date(2027, 1, 23)), "advisory_snapshot_stale")
+        self._check_advisory_window(bg.expat_advisory_observation, (
+            ((2, 10, 0), "patch_status_review_required"),
+            ((2, 11, 0), "no_older_version_flag_for_this_rule"),
+            ((2, 11), "unknown_unparseable_version"),
+            ((2, 11, 1000), "unknown_unparseable_version"),
+        ))
 
     def test_g20_expat_runtime_uses_linked_library(self):
         with patch.object(bg.expat, "version_info", (2, 10, 0)):
@@ -2530,12 +2544,12 @@ class Suite(unittest.TestCase):
         self.assertEqual(malformed["observed_version"], "unknown")
 
     def test_g12_openssl_evidence_date_and_freshness_window(self):
-        from datetime import date
-        result = bg.openssl_advisory_observation("OpenSSL 3.5.9")
-        self.assertEqual(result["evidence_checked_on"], "2026-12-08")
-        self.assertEqual(result["snapshot_freshness"], "advisory_snapshot_current")
-        self.assertEqual(bg._snapshot_freshness("2026-12-08", today=date(2027, 1, 22)), "advisory_snapshot_current")
-        self.assertEqual(bg._snapshot_freshness("2026-12-08", today=date(2027, 1, 23)), "advisory_snapshot_stale")
+        self._check_advisory_window(bg.openssl_advisory_observation, (
+            ("OpenSSL 3.5.9", "patch_status_review_required"),
+            ("OpenSSL 3.5.10", "no_older_version_flag_for_this_rule"),
+            ("OpenSSL 3.5.10-dev", "unknown_unparseable_version"),
+            ("x" * 81, "unknown_unparseable_version"),
+        ))
 
     def test_runtime_advisories_carry_snapshot_freshness(self):
         observation = bg.runtime_observation()

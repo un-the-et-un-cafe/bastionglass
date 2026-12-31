@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.96 — G101 clock-dependent advisory tests (31 Dec 2026)
+
+- G12 OpenSSL and G20 Expat tests now use controlled UTC dates before the shipped evidence date, on that date and on days 45 and 46. Both check version status independently of freshness across 32 subcases combined. Only VERSION changed in production. Evidence dates, thresholds and offline review exits are unchanged.
+
 ## v0.1.95 — G100 future advisory evidence dates (31 Dec 2026)
 
 - Python, Expat, OpenSSL and SQLite now report unknown freshness for future or malformed evidence dates. Unknown and stale dates request CLI review even when version checks raise no flag. The [study](docs/G100-STUDY.md) records five tests covering the inclusive 0–45 day window, clock skew, malformed and oversized dates, patch scope and review exits. Advisory evidence and version thresholds are unchanged.
