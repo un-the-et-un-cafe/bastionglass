@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.97 — G102 elapsed-time test coverage (31 Dec 2026)
+
+- The [study](docs/G102-STUDY.md) covers all 13 wall-clock assertions in test_bastionglass.py. Tests now budget process CPU and check execution pattern builds and scans. Three URL fixtures now repeat complete lines, with separate coverage for their original suffix-only repetitions. Production changes only the version.
+
 ## v0.1.96 — G101 clock-dependent advisory tests (31 Dec 2026)
 
 - G12 OpenSSL and G20 Expat tests now use controlled UTC dates before the shipped evidence date, on that date and on days 45 and 46. Both check version status independently of freshness across 32 subcases combined. Only VERSION changed in production. Evidence dates, thresholds and offline review exits are unchanged.

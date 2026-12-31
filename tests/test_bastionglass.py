@@ -2,18 +2,62 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import stat
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import weakref
 import zlib
 import bastionglass as bg
 
 
 class Suite(unittest.TestCase):
+    def _bounded_execution_scan(self, scan, data):
+        # G102 fixtures have one nonempty execution target family. A scan
+        # per command or per target must fail even on a fast host.
+        files = data if isinstance(data, list) else [data]
+        compile_pattern = re.compile
+        patterns = []
+
+        def observe(pattern, flags=0):
+            compiled = compile_pattern(pattern, flags)
+            if {"name", "root"}.intersection(compiled.groupindex):
+                self.assertFalse(patterns, "execution pattern rebuilt")
+                tracked = Mock(wraps=compiled)
+                patterns.append(tracked)
+                return tracked
+            return compiled
+
+        with patch.object(re, "compile", observe):
+            start = time.process_time()
+            result = scan(data)
+            cpu = time.process_time() - start
+        # Pass counts cannot see backtracking inside a single regex.
+        self.assertLess(cpu, 2.0)
+        self.assertEqual(len(patterns), 1)
+        calls = patterns[0].finditer.call_args_list
+        self.assertEqual(len(calls), len(files), "execution scan count")
+        for call, raw in zip(calls, files):
+            self.assertEqual(call.args, (raw.decode(),))
+            self.assertFalse(call.kwargs)
+        return result, cpu
+
+    def test_execution_scan_budget_controls(self):
+        def rescan(raw):
+            pattern = re.compile(r"(?P<name>setup[.]sh)")
+            for _ in range(2):
+                list(pattern.finditer(raw.decode()))
+
+        with self.assertRaisesRegex(AssertionError, "execution scan count"):
+            self._bounded_execution_scan(rescan, b"sh setup.sh")
+        for raw, reason in ((b"\xff", "unsupported_encoding"),
+                            (b"x" * (bg.MAX_FILE_BYTES + 1), "file_limit")):
+            with self.assertRaisesRegex(bg.BoundaryError, reason):
+                self._bounded_execution_scan(bg.inspect_source, raw)
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="bastionglass-test-")
         self.workspace = Path(self.tmp.name)
@@ -496,9 +540,10 @@ class Suite(unittest.TestCase):
         # one line each ([^\r\n]*? before the scheme, \S*? after it),
         # so a file of 2,000 ftp URL lines without a token scans fast.
         raw = b"curl ftp://example.invalid/file\n" * 2000
-        start = time.monotonic()
+        self.assertEqual(raw.count(b"curl "), 2000)
+        start = time.process_time()
         findings = bg.inspect_source(raw)["findings"]
-        self.assertLess(time.monotonic() - start, 2.0)
+        self.assertLess(time.process_time() - start, 2.0)
         self.assertEqual(findings, [])
 
     def test_credential_in_url_narrowing_detected(self):
@@ -562,9 +607,10 @@ class Suite(unittest.TestCase):
         sk = b"sk-" + b"abcdefghij1234567890abcdef12"
         raw = b"curl \"https://example.invalid/releases/" + sk + b"/package.tar.gz\"\n"
         raw = raw * 2000
-        start = time.monotonic()
+        self.assertEqual(raw.count(b"curl "), 2000)
+        start = time.process_time()
         findings = bg.inspect_source(raw)["findings"]
-        self.assertLess(time.monotonic() - start, 2.0)
+        self.assertLess(time.process_time() - start, 2.0)
         self.assertEqual(findings, [])
 
     def test_credential_in_url_final_segment_residual_detected(self):
@@ -680,11 +726,33 @@ class Suite(unittest.TestCase):
                              [f["rule_id"] for f in findings])
             self.assertEqual(findings, [])
         ghp = b"ghp_" + b"abcdefghij1234567890abcdefghij12"
-        raw = b"curl \"https://example.invalid/" + ghp + b"\"\n" * 2000
-        start = time.monotonic()
+        raw = (b"curl \"https://example.invalid/" + ghp + b"\"\n") * 2000
+        self.assertEqual(raw.count(b"curl "), 2000)
+        start = time.process_time()
         findings = bg.inspect_source(raw)["findings"]
-        self.assertLess(time.monotonic() - start, 2.0)
+        self.assertLess(time.process_time() - start, 2.0)
         self.assertEqual([f["rule_id"] for f in findings], ["code.credential_in_header_or_url_candidate"])
+
+        self.assertEqual(findings[0]["matches"], 1000)
+        self.assertTrue(findings[0]["matches_capped"])
+
+    def test_credential_repeated_suffixes(self):
+        # Preserve the original G52/G53 inputs alongside complete lines.
+        sk = b"sk-" + b"abcdefghij1234567890abcdef12"
+        ghp = b"ghp_" + b"abcdefghij1234567890abcdefghij12"
+        for raw, count in (
+            (b'curl "https://example.invalid/' + ghp + b'"\n' * 2000, 1),
+            (b'curl "https://api.telegram.org/' + sk + b'/sendMessage"\n' * 2000, 0),
+            (b'curl "https://api.telegram.org/' + ghp + b'/sendMessage"\n' * 2000, 0),
+        ):
+            self.assertEqual(raw.count(b"curl "), 1)
+            start = time.process_time()
+            findings = bg.inspect_source(raw)["findings"]
+            self.assertLess(time.process_time() - start, 2.0)
+            self.assertEqual(len(findings), count)
+            if count:
+                self.assertEqual(findings[0]["rule_id"], "code.credential_in_header_or_url_candidate")
+                self.assertEqual(findings[0]["matches"], 1)
 
     def test_credential_in_url_webhook_nonfinal_still_silent(self):
         # G53 (docs/G53-STUDY.md): the G48 recall cost — a token as a
@@ -775,12 +843,13 @@ class Suite(unittest.TestCase):
         sk = b"sk-" + b"abcdefghij1234567890abcdef12"
         ghp = b"ghp_" + b"abcdefghij1234567890abcdefghij12"
         for raw in (
-            b"curl \"https://api.telegram.org/" + sk + b"/sendMessage\"\n" * 2000,
-            b"curl \"https://api.telegram.org/" + ghp + b"/sendMessage\"\n" * 2000,
+            (b"curl \"https://api.telegram.org/" + sk + b"/sendMessage\"\n") * 2000,
+            (b"curl \"https://api.telegram.org/" + ghp + b"/sendMessage\"\n") * 2000,
         ):
-            start = time.monotonic()
+            self.assertEqual(raw.count(b"curl "), 2000)
+            start = time.process_time()
             findings = bg.inspect_source(raw)["findings"]
-            self.assertLess(time.monotonic() - start, 2.0)
+            self.assertLess(time.process_time() - start, 2.0)
             self.assertEqual(findings, [])
 
     def test_source_dot_after_download_detected(self):
@@ -883,11 +952,9 @@ class Suite(unittest.TestCase):
         cpu_times = []
         for count in (2000, 8000):
             raw = download + b"source setup.sh.old\n" * count + b". ./setup.sh\n"
-            start = time.monotonic()
-            cpu_start = time.process_time()
-            findings = bg.inspect_source(raw)["findings"]
-            cpu_times.append(time.process_time() - cpu_start)
-            self.assertLess(time.monotonic() - start, 2.0)
+            report, cpu = self._bounded_execution_scan(bg.inspect_source, raw)
+            findings = report["findings"]
+            cpu_times.append(cpu)
             self.assertEqual([f["rule_id"] for f in findings],
                              ["code.split_download_and_execute_candidate"])
         # Allow measurement noise while guarding against quadratic growth.
@@ -1188,9 +1255,8 @@ class Suite(unittest.TestCase):
         # lazy cross-line gap was re-expanded from every download start.
         # The two-pass matcher must scan a download-heavy file quickly.
         raw = b"curl -o setup.sh https://example.invalid/x\n" * 2000
-        start = time.monotonic()
-        findings = bg.inspect_source(raw)["findings"]
-        self.assertLess(time.monotonic() - start, 2.0)
+        report, _ = self._bounded_execution_scan(bg.inspect_source, raw)
+        findings = report["findings"]
         self.assertEqual(findings, [])
         # The same shape with one execution at the end still fires once:
         # every earlier download sits inside the first match span.
@@ -1281,9 +1347,8 @@ class Suite(unittest.TestCase):
         # in the number of download lines. A download-heavy file must
         # still scan quickly.
         raw = b"curl -O https://example.invalid/x.sh\n" * 2000
-        start = time.monotonic()
-        findings = bg.inspect_source(raw)["findings"]
-        self.assertLess(time.monotonic() - start, 2.0)
+        report, _ = self._bounded_execution_scan(bg.inspect_source, raw)
+        findings = report["findings"]
         self.assertEqual(findings, [])
         # The same shape with one execution at the end still fires once:
         # every earlier download sits inside the first match span.
@@ -1355,9 +1420,8 @@ class Suite(unittest.TestCase):
         # trap the two-pass matcher avoids: a download-heavy file of
         # non-http(s) remote-name downloads still scans quickly.
         raw = b"curl -O ftp://example.invalid/x.sh\n" * 2000
-        start = time.monotonic()
-        findings = bg.inspect_source(raw)["findings"]
-        self.assertLess(time.monotonic() - start, 2.0)
+        report, _ = self._bounded_execution_scan(bg.inspect_source, raw)
+        findings = report["findings"]
         self.assertEqual(findings, [])
         findings = bg.inspect_source(raw + b"sh x.sh\n")["findings"]
         self.assertEqual([f["rule_id"] for f in findings],
@@ -1445,9 +1509,8 @@ class Suite(unittest.TestCase):
         # roots and parses each extraction line once, so a file of many
         # extraction lines must scan in linear time.
         raw = b"tar -xzf tool.tar.gz\n" * 2000
-        start = time.monotonic()
-        findings = bg.inspect_source(raw)["findings"]
-        self.assertLess(time.monotonic() - start, 2.0)
+        report, _ = self._bounded_execution_scan(bg.inspect_source, raw)
+        findings = report["findings"]
         self.assertEqual(findings, [])
         # The same shape with one execution at the end still fires once:
         # every earlier extraction sits inside the first match span.
@@ -1655,15 +1718,11 @@ class Suite(unittest.TestCase):
         # collecting executions) plus set intersection: a download-heavy
         # file and a 128-file manifest must still correlate quickly.
         raw = b"curl -o setup.sh https://example.invalid/x\n" * 2000
-        start = time.monotonic()
-        result = bg.correlate_cross_file_download_execute([raw, b"sh setup.sh\n"])
-        self.assertLess(time.monotonic() - start, 2.0)
+        result, _ = self._bounded_execution_scan(bg.correlate_cross_file_download_execute, [raw, b"sh setup.sh\n"])
         self.assertEqual(len(result["correlations"]), 1)
         files = [b"curl -O https://example.invalid/tool%d.sh\n" % i for i in range(127)]
         files.append(b"".join(b"sh tool%d.sh\n" % i for i in range(127)))
-        start = time.monotonic()
-        result = bg.correlate_cross_file_download_execute(files)
-        self.assertLess(time.monotonic() - start, 2.0)
+        result, _ = self._bounded_execution_scan(bg.correlate_cross_file_download_execute, files)
         self.assertEqual(len(result["correlations"]), 127)
         self.assertFalse(result["correlations_capped"])
 
@@ -1887,15 +1946,11 @@ class Suite(unittest.TestCase):
         # extraction-heavy file and a 128-file manifest must still
         # correlate quickly.
         raw = b"tar -xzf tool.tar.gz\n" * 2000
-        start = time.monotonic()
-        result = bg.correlate_cross_file_archive_extract_execute([raw, b"sh tool/install.sh\n"])
-        self.assertLess(time.monotonic() - start, 2.0)
+        result, _ = self._bounded_execution_scan(bg.correlate_cross_file_archive_extract_execute, [raw, b"sh tool/install.sh\n"])
         self.assertEqual(len(result["correlations"]), 1)
         files = [b"tar -xzf tool%d.tar.gz\n" % i for i in range(127)]
         files.append(b"".join(b"sh tool%d/install.sh\n" % i for i in range(127)))
-        start = time.monotonic()
-        result = bg.correlate_cross_file_archive_extract_execute(files)
-        self.assertLess(time.monotonic() - start, 2.0)
+        result, _ = self._bounded_execution_scan(bg.correlate_cross_file_archive_extract_execute, files)
         self.assertEqual(len(result["correlations"]), 127)
         self.assertFalse(result["correlations_capped"])
 
