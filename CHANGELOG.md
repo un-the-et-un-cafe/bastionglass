@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.90 — G95 execution span buckets (31 Dec 2026)
+
+- Kept the G25/G41 and G29 indexes unchanged. The [study](docs/G95-STUDY.md) measured 4,095 discarded lists per repeated-target file and zero for distinct targets. Lazy buckets showed no consistent scan benefit. Five tests cover execution order, resumption, near misses, incomplete paths, local suppression and byte limits.
+
 ## v0.1.89 — G94 repeated execution roots (31 Dec 2026)
 
 - Kept G41 and G43 unchanged. The [study](docs/G94-STUDY.md) found that interning still copied each matched root and raised repeated-root scan CPU about 12% with essentially unchanged traced peak. Five tests cover execution order, near matches, malformed paths, local suppression and limits. Frozen mismatch lists and benign results are unchanged.
