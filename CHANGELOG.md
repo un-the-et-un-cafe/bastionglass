@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.99 — G104 archive separator whitespace (31 Dec 2026)
+
+- G41/G43 now skip redundant blank-line retries after a failed archive command match. The [study](docs/G104-STUDY.md) measured 607 ms of process CPU falling to 0.28 ms on 4,000 blank lines before a noncommand. Five tests check spans, parser calls, local and cross-file reports and resource use.
+
 ## v0.1.98 — G103 archive study resource coverage (31 Dec 2026)
 
 - The [study](docs/G103-STUDY.md) measured the G68 wrapper under contention. Its test now checks 2,000 extraction spans and keeps a two-second CPU budget for regex regressions. Two new tests cover silent controls, malformed input and repeated parsing. Only VERSION changed in production.

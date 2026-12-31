@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.98"
+VERSION = "0.1.99"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -244,14 +244,25 @@ class _SplitDownloadAndExecuteRemoteName:
 
 # Archive-extraction half of the G41 archive-extract-and-execute rule:
 # a tar/unzip command at a command position (line start, after a shell
-# separator, after sudo, or under an explicit path). Single-line
-# segments only, so this pass is linear in the input. The command
+# separator, after sudo, or under an explicit path). Only the prefix
+# can cross lines. The command
 # position matters: ".tar.gz" filenames are everywhere in installer
 # scripts, and a bare \btar\b would match inside them.
 _ARCHIVE_COMMAND_RE = re.compile(
     r"(?:^|[\r\n;&|]\s*|\bsudo\s+)(?:[A-Za-z0-9_.\-/]+/)?"
     r"(?P<cmd>(?:tar|unzip)\b[^\r\n;&|]*)"
+    # After a failed command, later CR/LF starts in this whitespace
+    # would reach the same first non-space. Leave that character for
+    # the next search (it may itself start sudo or another separator).
+    r"|[\r\n;&|]\s+"
 )
+
+
+def _archive_commands(text):
+    for match in _ARCHIVE_COMMAND_RE.finditer(text):
+        if match.start("cmd") != -1:
+            yield match
+
 
 # Archive suffixes stripped to derive the extracted tree's stem
 # directory (longest first, so ".tar.gz" wins over ".tar").
@@ -443,7 +454,7 @@ class _ArchiveExtractAndExecute:
 
     def finditer(self, text):
         extractions = []
-        for match in _ARCHIVE_COMMAND_RE.finditer(text):
+        for match in _archive_commands(text):
             roots = _extraction_roots(text, *match.span("cmd"))
             if roots:
                 # Keep every command, but only iterate its roots after parsing.
@@ -1069,7 +1080,7 @@ def correlate_cross_file_archive_extract_execute(files):
     for text in texts:
         roots = set()
         sources.append(roots)
-        for match in _ARCHIVE_COMMAND_RE.finditer(text):
+        for match in _archive_commands(text):
             for root in _extraction_roots(text, *match.span("cmd")):
                 _add_correlation_target(union, roots, root)
     executions = []
