@@ -42,9 +42,9 @@ class ExtractionTails(unittest.TestCase):
         original = bg._extraction_words
         counts = []
 
-        def tracked(command):
+        def tracked(command, *bounds):
             counts.append(0)
-            for word in original(command):
+            for word in original(command, *bounds):
                 counts[-1] += 1
                 yield word
 

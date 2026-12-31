@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.87"
+VERSION = "0.1.88"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -305,15 +305,19 @@ def _normalize_extraction_root(directory):
     return root
 
 
-def _extraction_words(command):
+_EXTRACTION_WORD_RE = re.compile(r"\S+")
+
+
+def _extraction_words(command, start=0, end=None):
     # Unicode \S follows str.split() whitespace, including inside quotes.
-    return (match[0] for match in re.finditer(r"\S+", command))
+    return (match[0] for match in _EXTRACTION_WORD_RE.finditer(
+        command, start, len(command) if end is None else end))
 
 
-def _extraction_roots(command):
+def _extraction_roots(command, start=0, end=None):
     """Execution-tree roots an archive-extraction command implies.
 
-    Parses one tar/unzip command (text starts at the command word) and
+    Parses one tar/unzip command in the supplied character range and
     returns the set of path roots under which the executed script must
     sit: the archive stem directory when the archive extracts into the
     working directory, or the explicit -C/-d directory when one is
@@ -322,7 +326,7 @@ def _extraction_roots(command):
     archive, a variable or unusable directory, or an archive whose stem
     is not a plain path segment.
     """
-    words = _extraction_words(command)
+    words = _extraction_words(command, start, end)
 
     def operand():
         word = next(words, None)
@@ -438,7 +442,7 @@ class _ArchiveExtractAndExecute:
     def finditer(self, text):
         extractions = []
         for match in _ARCHIVE_COMMAND_RE.finditer(text):
-            roots = _extraction_roots(match.group("cmd"))
+            roots = _extraction_roots(text, *match.span("cmd"))
             if roots:
                 # Keep every command, but only iterate its roots after parsing.
                 extractions.append((match, tuple(roots)))
@@ -1059,7 +1063,7 @@ def correlate_cross_file_archive_extract_execute(files):
         roots = set()
         sources.append(roots)
         for match in _ARCHIVE_COMMAND_RE.finditer(text):
-            for root in _extraction_roots(match.group("cmd")):
+            for root in _extraction_roots(text, *match.span("cmd")):
                 _add_correlation_target(union, roots, root)
     executions = []
     if union:

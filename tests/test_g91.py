@@ -41,8 +41,8 @@ class ExtractionQuotes(unittest.TestCase):
 
         original = bg._extraction_words
 
-        def tracked(command):
-            words = original(command)
+        def tracked(command, *bounds):
+            words = original(command, *bounds)
             yield next(words)
             flag = next(words)
             seen.append(flag)

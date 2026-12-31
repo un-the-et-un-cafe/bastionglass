@@ -54,8 +54,8 @@ class InlineValues(unittest.TestCase):
 
         original = bg._extraction_words
 
-        def tracked(command):
-            words = original(command)
+        def tracked(command, *bounds):
+            words = original(command, *bounds)
             yield next(words)
             inline = next(words)
             yield Token(inline)

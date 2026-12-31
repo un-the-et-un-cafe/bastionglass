@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.88 — G93 extraction command spans (31 Dec 2026)
+
+- G41 and G43 read words within the original command bounds. The [study](docs/G93-STUDY.md) measured traced parser peak falling from 265,020 to 2,866 bytes on an embedded file-limit unzip list command. List-mode scan CPU rose about 6%. Five tests cover offsets, separators, malformed operands, suppression and limits. Frozen mismatch lists and benign results are unchanged.
+
 ## v0.1.87 — G92 extraction split tails (31 Dec 2026)
 
 - G41 and G43 stop reading words at early exits. The [study](docs/G92-STUDY.md) measured traced parser peak falling from 2,805,096 to 2,838 bytes for a file-limit unzip list command with many unused words. Full traversal and short commands took more CPU. Five tests cover whitespace, consumption, malformed operands, local suppression and limits. Frozen mismatch lists and benign results are unchanged.

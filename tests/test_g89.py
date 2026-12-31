@@ -61,8 +61,8 @@ class ExtractionOptions(unittest.TestCase):
 
         original = bg._extraction_words
 
-        def tracked(command):
-            for word in original(command):
+        def tracked(command, *bounds):
+            for word in original(command, *bounds):
                 yield Token(word) if word.startswith("-") else word
 
         tar = b"tar -x" + b"a" * (bg.MAX_FILE_BYTES - 15) + b"f Kit.tar"
