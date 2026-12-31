@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.98 — G103 archive study resource coverage (31 Dec 2026)
+
+- The [study](docs/G103-STUDY.md) measured the G68 wrapper under contention. Its test now checks 2,000 extraction spans and keeps a two-second CPU budget for regex regressions. Two new tests cover silent controls, malformed input and repeated parsing. Only VERSION changed in production.
+
 ## v0.1.97 — G102 elapsed-time test coverage (31 Dec 2026)
 
 - The [study](docs/G102-STUDY.md) covers all 13 wall-clock assertions in test_bastionglass.py. Tests now budget process CPU and check execution pattern builds and scans. Three URL fixtures now repeat complete lines, with separate coverage for their original suffix-only repetitions. Production changes only the version.

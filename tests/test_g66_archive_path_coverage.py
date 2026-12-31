@@ -227,6 +227,41 @@ class G66ArchivePathCoverage(unittest.TestCase):
                             [],
                         )
 
+    def check_extraction_work(self, raw, expected_spans):
+        parse = bg._extraction_roots
+        spans = []
+
+        def counted(text, start=0, end=None):
+            spans.append((start, end))
+            return parse(text, start, end)
+
+        # Counts cannot see backtracking inside a single regex search.
+        with patch.object(bg, "_extraction_roots", counted):
+            started = time.process_time()
+            findings = bg.inspect_source(raw)["findings"]
+            self.assertLess(time.process_time() - started, 2.0)
+        self.assertEqual(spans, expected_spans, "unexpected extraction spans")
+        return [item["rule_id"] for item in findings]
+
+    def test_g103_extraction_work_controls(self):
+        for command in ("tar -tf tool.tar", "unzip -d"):
+            with self.subTest(command=command):
+                raw = (command + "\nsh tool/install.sh\n").encode()
+                self.assertEqual(self.check_extraction_work(raw, [(0, len(command))]), [])
+        self.assertEqual(self.check_extraction_work(b"echo tar -xf tool.tar", []), [])
+
+    def test_g103_duplicate_parse_fails_work_check(self):
+        scan = bg.inspect_source
+
+        def repeated(raw):
+            scan(raw)
+            return scan(raw)
+
+        raw = b"tar -xf tool.tar"
+        with patch.object(bg, "inspect_source", repeated):
+            with self.assertRaisesRegex(AssertionError, "unexpected extraction spans"):
+                self.check_extraction_work(raw, [(0, len(raw))])
+
     def test_g68_wrapper_candidate_preserves_input_bounds(self):
         # The study candidate only changes the command-position prefix;
         # it inherits the existing UTF-8 and 256 KiB source boundary.
@@ -241,12 +276,12 @@ class G66ArchivePathCoverage(unittest.TestCase):
                 [f["rule_id"] for f in bg.inspect_source(raw)["findings"]],
                 [RULE],
             )
-            many = (b"time tar -xzf tool-1.2.3.tar.gz\n" * 2000
-                    + b"sh tool-1.2.3/install.sh\n")
-            started = time.monotonic()
-            findings = bg.inspect_source(many)["findings"]
-            self.assertLess(time.monotonic() - started, 2.0)
-            self.assertEqual([f["rule_id"] for f in findings], [RULE])
+            # ASCII fixture offsets are also decoded character offsets.
+            line = b"time tar -xzf tool-1.2.3.tar.gz\n"
+            many = line * 2000 + b"sh tool-1.2.3/install.sh\n"
+            spans = [(i * len(line) + len(b"time "), (i + 1) * len(line) - 1)
+                     for i in range(2000)]
+            self.assertEqual(self.check_extraction_work(many, spans), [RULE])
             with self.assertRaisesRegex(bg.BoundaryError, "^file_limit$"):
                 bg.inspect_source(b"a" * (bg.MAX_FILE_BYTES + 1))
             with self.assertRaisesRegex(bg.BoundaryError, "^unsupported_encoding$"):
