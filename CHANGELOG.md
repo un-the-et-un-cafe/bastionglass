@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.92 — G97 execution literal suffix storage (31 Dec 2026)
+
+- G25/G29/G41 and G37/G43 now group original names by offset. The [study](docs/G97-STUDY.md) measured nested union builder peak falling from 9,327,034 to 1,305,936 traced bytes. Shallow union builder CPU rose. Five tests cover depth, branch order, reuse, fallback offsets, malformed paths, suppression and limits.
+
 ## v0.1.91 — G96 execution literal grouping (31 Dec 2026)
 
 - Kept execution literal grouping unchanged. The [study](docs/G96-STUDY.md) measured 4,286 to 11,737 discarded lists at the 4,096-target union limit. Lazy grouping showed no consistent benefit across file and union cases. Five tests cover ordered branches, shorter-root fallback, offsets, malformed paths, local suppression and limits.

@@ -16,7 +16,7 @@ import sys
 import ssl
 from xml.parsers import expat
 
-VERSION = "0.1.91"
+VERSION = "0.1.92"
 MAX_FILES = 128
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -96,20 +96,22 @@ def _remote_name_from_url(url):
 _EXECUTION_TARGET_END = r"(?=$|[\s;|&<>()])"
 
 
-def _execution_literals(targets, depth=0):
+def _execution_literals(targets, depth=0, start=0):
     """Factor distinct longest-first literals without changing prefix priority."""
     # Bound regex nesting even for a long chain of successively longer paths.
     if len(targets) == 1 or depth == 32:
-        return "|".join(re.escape(target) for target in targets)
+        return "|".join(re.escape(target[start:]) for target in targets)
     prefix = os.path.commonprefix(targets)
+    # Every member shares the consumed prefix. Keep original strings in
+    # ancestor groups so nested branches do not retain copies of each tail.
+    end = len(prefix)
     groups = {}
     for target in targets:
-        suffix = target[len(prefix):]
-        groups.setdefault(suffix[:1], []).append(suffix)
+        groups.setdefault(target[end:end + 1], []).append(target)
     # Different initial characters cannot compete. An empty suffix comes
     # last, so the regex can still fall back to a shorter archive root.
-    branches = [_execution_literals(group, depth + 1) for group in groups.values()]
-    return re.escape(prefix) + "(?:" + "|".join(branches) + ")"
+    branches = [_execution_literals(group, depth + 1, end) for group in groups.values()]
+    return re.escape(prefix[start:]) + "(?:" + "|".join(branches) + ")"
 
 
 def _merge_later_executions(commands, executions, target_group, command_group):
